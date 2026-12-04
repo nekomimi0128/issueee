@@ -36,7 +36,6 @@ GitHub Issues の感覚で課題を記録・共有するけれど、本体はプ
 - **サーバー版**: LAN向け単一バイナリ（Go）。`http://<そのPCのIP>:8380` でボードを公開し、ボードは data フォルダの .eee ファイルのまま保存。認証なし＝信頼できるLAN専用
 - **CLI**: ターミナルで .eee を読み書き（`add` / `list` / `close` / `open` / `score`）
 - **Discordボット**: 監視チャンネルに書くだけで起票。スレッド自動作成、朝ダイジェスト、GitHub Issues への自動転送と双方向の close/open 同期、`/nuke`（チャンネルの作り直し）など
-  - ボットを自分のサーバーに入れる: https://discord.com/oauth2/authorize?client_id=1578278215934546034
   - 入れたら監視したいチャンネルで管理者が `/setup` を実行
 
 ## コンセプト
