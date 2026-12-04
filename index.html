@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IssuEEE（イシュースリーイー） — .eee形式の課題管理</title>
+<meta name="description" content="IssuEEE（イシュースリーイー）は、問題を共有するための最小の仕組み。本体はプレーンテキスト形式 .eee（1行1件）だけ。プロジェクトにするほどじゃない『困った』を、忘れずに、雑に置いておく場所。">
+<link rel="canonical" href="https://issueee.nekomimi0128.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="issueee.nekomimi0128.com">
+<meta property="og:title" content="IssuEEE（イシュースリーイー） — .eee形式の課題管理">
+<meta property="og:description" content="本体はプレーンテキスト形式 .eee（1行1件）だけ。プロジェクトにするほどじゃない『困った』を、忘れずに、雑に置いておく場所。">
+<meta property="og:url" content="https://issueee.nekomimi0128.com/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:site" content="@34osdev_n3">
+<meta name="twitter:title" content="IssuEEE（イシュースリーイー） — .eee形式の課題管理">
+<meta name="twitter:description" content="本体はプレーンテキスト形式 .eee（1行1件）だけ。プロジェクトにするほどじゃない『困った』を、忘れずに、雑に置いておく場所。">
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<style>
+  :root {
+    --bg: #272b2e;
+    --bg2: #22262a;
+    --panel: #1d2023;
+    --line: #3a4045;
+    --text: #f2f4f6;
+    --sub: #9aa3ab;
+    --accent: #e6c87a;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "BIZ UDGothic", "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    line-height: 1.9;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .nav {
+    max-width: 1080px; margin: 0 auto; padding: 14px 24px;
+    display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
+  }
+  .nav .logo { font-family: var(--mono); font-size: 15px; color: var(--text); }
+  .nav .logo .u { color: var(--accent); }
+  .nav nav { display: flex; gap: 22px; font-size: 13px; letter-spacing: .12em; margin-left: auto; flex-wrap: wrap; }
+  .nav nav a { color: var(--sub); }
+  .nav nav a:hover { color: var(--text); text-decoration: none; }
+
+  .hero { max-width: 1080px; margin: 0 auto; padding: 160px 24px 80px; }
+  .hero .mark { width: 132px; height: 132px; border: 1px solid var(--line); display: block; }
+  .hero h1 { font-size: clamp(52px, 9vw, 92px); line-height: 1.1; letter-spacing: .04em; font-weight: 700; margin-top: 34px; }
+  .hero .yomi { font-family: var(--mono); color: var(--accent); font-size: 14px; letter-spacing: .34em; margin-top: 14px; }
+  .hero .tag { margin-top: 30px; max-width: 620px; font-size: 19px; line-height: 2.1; font-weight: 700; }
+  .hero .status {
+    margin-top: 44px; font-family: var(--mono); font-size: 13px; color: var(--sub); letter-spacing: .1em;
+    border-top: 1px solid var(--line); padding-top: 18px;
+    display: flex; gap: 36px; flex-wrap: wrap;
+  }
+  .hero .status b { color: var(--text); font-weight: 400; }
+
+  main { max-width: 1080px; margin: 0 auto; padding: 0 24px 40px; }
+  section { padding: 84px 0 8px; }
+  .cmdline { font-family: var(--mono); font-size: 14px; color: var(--sub); margin-bottom: 26px; }
+  .cmdline .u { color: var(--accent); }
+  .cmdline .c { color: var(--text); }
+  h2 { font-size: clamp(28px, 4.4vw, 42px); letter-spacing: .08em; font-weight: 700; line-height: 1.3; margin-bottom: 34px; }
+  h2 .en { font-family: var(--mono); font-size: 13px; letter-spacing: .34em; color: var(--accent); font-weight: 400; margin-left: 18px; vertical-align: middle; }
+  p.lead { color: #c9cfd4; max-width: 46em; line-height: 2.15; }
+  p.lead + p.lead { margin-top: 1.2em; }
+
+  pre.spec {
+    background: var(--panel); border: 1px solid var(--line);
+    font-family: var(--mono); font-size: 14px; line-height: 1.9;
+    padding: 22px 24px; overflow-x: auto; color: var(--text);
+    margin-bottom: 28px; white-space: pre;
+  }
+  pre.spec .cm { color: var(--sub); }
+  .notes { border-top: 1px solid var(--line); }
+  .note { display: flex; gap: 34px; padding: 20px 4px; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .note .k { font-family: var(--mono); font-size: 13px; letter-spacing: .14em; color: var(--accent); min-width: 9.5em; }
+  .note .v { color: #c9cfd4; font-size: 15px; line-height: 2; }
+
+  .rows { border-top: 1px solid var(--line); }
+  .row {
+    display: flex; gap: 34px; padding: 26px 4px; border-bottom: 1px solid var(--line);
+    align-items: baseline; color: var(--text);
+  }
+  a.row:hover { text-decoration: none; background: var(--bg2); }
+  .row .name { font-size: 18px; font-weight: 700; letter-spacing: .05em; min-width: 11em; }
+  .row .name .arrow { color: var(--accent); font-family: var(--mono); margin-right: 10px; }
+  .row .desc { color: var(--sub); font-size: 14px; line-height: 1.95; }
+  .row .st {
+    margin-left: auto; font-family: var(--mono); font-size: 12px; letter-spacing: .14em;
+    color: var(--sub); border: 1px solid var(--line); padding: 2px 12px; white-space: nowrap;
+  }
+  .row .st.live { color: var(--accent); border-color: var(--accent); }
+
+  .steps { border-top: 1px solid var(--line); }
+  .step { display: flex; gap: 34px; padding: 28px 4px; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .step .no { font-family: var(--mono); font-size: 15px; color: var(--accent); letter-spacing: .1em; min-width: 3.5em; }
+  .step .name { font-size: 19px; font-weight: 700; letter-spacing: .08em; min-width: 8em; }
+  .step .desc { color: #c9cfd4; font-size: 15px; line-height: 2; }
+
+  footer { border-top: 1px solid var(--line); margin-top: 100px; }
+  .foot { max-width: 1080px; margin: 0 auto; padding: 44px 24px 54px; display: flex; gap: 20px 48px; flex-wrap: wrap; align-items: baseline; }
+  .foot .copy { font-size: 13px; letter-spacing: .1em; color: var(--sub); margin-right: auto; }
+  .foot .credits { font-size: 13px; letter-spacing: .08em; color: var(--sub); }
+  .foot .credits b { color: var(--text); font-weight: 400; }
+
+  .rv { opacity: 0; transform: translateY(24px); transition: opacity .8s ease, transform .8s ease; }
+  .rv.on { opacity: 1; transform: none; }
+  @media (max-width: 720px) {
+    .hero { padding-top: 120px; }
+    .note, .row, .step { flex-direction: column; gap: 6px; }
+    .note .k, .row .name, .step .name { min-width: 0; }
+    .row .st { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="nav">
+    <a class="logo" href="#"><span class="u">issueee</span>@web:~$</a>
+    <nav>
+      <a href="#about">About</a>
+      <a href="#format">Format</a>
+      <a href="#tools">Tools</a>
+      <a href="#flow">Flow</a>
+      <a href="viewer.html">Viewer</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <img class="mark" src="issueee-logo.png" alt="IssuEEE ロゴ（#EEE）" width="132" height="132">
+  <h1>IssuEEE</h1>
+  <p class="yomi">イシュースリーイー / .eee</p>
+  <p class="tag">プロジェクトにするほどじゃない『困った』を、忘れずに、雑に置いておく場所。</p>
+  <div class="status">
+    <span>FORMAT <b>.eee（プレーンテキスト）</b></span>
+    <span>EEE <b>= Eejanaika ×3</b></span>
+    <span>STATUS <b>公開中</b></span>
+  </div>
+</div>
+
+<main>
+  <section id="about">
+    <p class="cmdline rv"><span class="u">issueee</span>@web:~$ <span class="c">cat about.txt</span></p>
+    <h2 class="rv">これは何か<span class="en">ABOUT</span></h2>
+    <p class="lead rv">IssuEEE は、問題を共有するための最小の仕組みです。GitHub Issues の感覚で課題を記録・共有しますが、本体はプレーンテキストファイル（.eee）ひとつだけ。1行1件、テキストエディタだけでも読み書きできます。</p>
+    <p class="lead rv">公開するのは<strong>形式（.eee）とツール</strong>だけであって、ボードそのものは各自の管理下に置きます。誰でも書ける公開ボードにはしません（荒らされるだけなので）。ツールは .eee を読み込んでボード表示するだけの、薄いものに徹しています。</p>
+  </section>
+
+  <section id="format">
+    <p class="cmdline rv"><span class="u">issueee</span>@web:~$ <span class="c">cat format.eee</span></p>
+    <h2 class="rv">形式<span class="en">FORMAT</span></h2>
+    <pre class="spec rv"><span class="cm"># 文法: #&lt;番号&gt; [&lt;状態&gt;] 緊急性:&lt;段階&gt; S:&lt;スコア&gt; | &lt;内容&gt;　（S は任意）</span>
+#1 [open] 緊急性:高 S:7.5 | メールの振り分けがおかしい
+#2 [open] 緊急性:低 | dynabookのファンの音が気になる
+#3 [closed] 緊急性:無 | Gmailフィルタのラベル付けを直した</pre>
+    <div class="notes rv">
+      <div class="note"><div class="k">状態</div><div class="v">open / closed のどちらか。番号は1からの連番です。</div></div>
+      <div class="note"><div class="k">緊急性</div><div class="v">推奨は 無 / 低 / 高 の3段階（仮決定）。</div></div>
+      <div class="note"><div class="k">S-SCORE</div><div class="v">深刻度を 0.0〜10.0 で表す任意フィールド（S = Serious、白鳳命名「S-Score System」）。帯はスコアから決まります: 0 = なし / 0.1–3.9 = 低 / 4.0–6.9 = 中 / 7.0–8.9 = 高 / 9.0–10.0 = 致命的。ファイルには数値だけを書き、帯の名前や色はツール側が導出します。S のない行も有効で、従来形式と互換です。</div></div>
+      <div class="note"><div class="k">メモ行</div><div class="v">文法に一致しない行は、コメント／メモとしてそのまま残ります（ファイル冒頭のタイトル行など）。</div></div>
+    </div>
+  </section>
+
+  <section id="tools">
+    <p class="cmdline rv"><span class="u">issueee</span>@web:~$ <span class="c">ls tools/</span></p>
+    <h2 class="rv">ツール<span class="en">TOOLS</span></h2>
+    <div class="rows rv">
+      <a class="row" href="viewer.html"><span class="name"><span class="arrow">→</span>Webビューア</span><span class="desc">.eee を開いてボード表示する単体HTML。S帯フィルター・S高い順ソート対応。このサイトでそのまま試せます。</span><span class="st live">使える</span></a>
+      <div class="row"><span class="name">p-exe</span><span class="desc">ビューア内蔵の単一Windows実行ファイル。localhostで配信してブラウザで開く。インストール不要で、USBメモリで持ち運べます。</span><span class="st">配布準備中</span></div>
+      <div class="row"><span class="name">サーバー版</span><span class="desc">LAN向けのGo単一バイナリ。起動したPCの http://&lt;IP&gt;:8380 でボードを公開し、見る側はブラウザだけでOK。編集は自動保存で、保存のたびに世代バックアップ（20件）を残します。認証なしが既定なので、外に出すならPIN設定が必須です。</span><span class="st">配布準備中</span></div>
+      <div class="row"><span class="name">CLI</span><span class="desc">ターミナルで .eee を読み書きするコマンド。add / list / close / open / score に対応します。</span><span class="st">配布準備中</span></div>
+      <div class="row"><span class="name">Discordボット</span><span class="desc">34OS-Dev Team サーバーで稼働中。専用チャンネル #issueee に書くと起票され、/add /list /close /open /score コマンドも使えます。閉じると元の発言に✅が付きます。</span><span class="st live">稼働中</span></div>
+    </div>
+  </section>
+
+  <section id="flow">
+    <p class="cmdline rv"><span class="u">issueee</span>@web:~$ <span class="c">cat flow.txt</span></p>
+    <h2 class="rv">使い方<span class="en">FLOW</span></h2>
+    <div class="steps rv">
+      <div class="step"><div class="no">01</div><div class="name">書く</div><div class="desc">困ったことがあったら、1行書く。テキストエディタでも、ビューアからでも、Discordのチャンネルに投げるだけでも構いません。</div></div>
+      <div class="step"><div class="no">02</div><div class="name">.eee に残る</div><div class="desc">ファイルに1行増えるだけです。本体はただのテキストなので、どの道具からでも読めて、バックアップもコピー1回で終わります。</div></div>
+      <div class="step"><div class="no">03</div><div class="name">見て、閉じる</div><div class="desc">ビューア／サーバー／ボットでボード表示して眺める。片付いたら closed にする。ただ、それだけです。</div></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="foot">
+    <div class="copy">© 2026 IssuEEE — issueee.nekomimi0128.com</div>
+    <div class="credits">発案: <b>ねこみみ</b> ／ 共同開発: <b>白鳳</b> ／ 実装: <b>Muse</b></div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.1 });
+    document.querySelectorAll('.rv').forEach(function (el) { io.observe(el); });
+  })();
+</script>
+</body>
+</html>
