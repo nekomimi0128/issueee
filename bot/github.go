@@ -50,9 +50,15 @@ type ghClient struct {
 }
 
 func loadGHClient(appID int64, keyPath string) (*ghClient, error) {
-	b, err := os.ReadFile(keyPath)
-	if err != nil {
-		return nil, err
+	var b []byte
+	if content := os.Getenv("ISSUEEE_GH_KEY_CONTENT"); content != "" {
+		b = []byte(strings.ReplaceAll(content, "\\n", "\n"))
+	} else {
+		var err error
+		b, err = os.ReadFile(keyPath)
+		if err != nil {
+			return nil, err
+		}
 	}
 	block, _ := pem.Decode(b)
 	if block == nil {
