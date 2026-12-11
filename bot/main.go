@@ -1741,6 +1741,7 @@ func envOr(key, def string) string {
 }
 
 func main() {
+	restoreStateSeed()
 	token := os.Getenv("DISCORD_TOKEN")
 	if token == "" {
 		fmt.Fprintln(os.Stderr, "エラー: 環境変数 DISCORD_TOKEN が設定されていません")
