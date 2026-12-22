@@ -23,24 +23,26 @@
         --s-low: #33608c;
         --s-crit: #a1121f;
         --code-bg: #f1efe8;
-        --focus: #1c1c1a;
+        --focus: #b98a1e;
+        --gold: #b98a1e;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #141412;
-          --panel: #1d1d1a;
-          --ink: #eceade;
-          --ink-2: #a3a094;
-          --line: #3a3934;
-          --line-strong: #5c5a52;
+          --bg: #343434;
+          --panel: #3d3d3d;
+          --ink: #f4f1e8;
+          --ink-2: #b3aea1;
+          --line: #4d4a42;
+          --line-strong: #6b675c;
           --open: #5fc487;
           --closed: #8f8c81;
           --urg-high: #ff7a6b;
-          --urg-mid: #e0aa4e;
+          --urg-mid: #D9A834;
           --s-low: #7fb0dd;
           --s-crit: #d43a4d;
-          --code-bg: #26261f;
-          --focus: #eceade;
+          --code-bg: #2b2b2b;
+          --focus: #D9A834;
+          --gold: #D9A834;
         }
       }
 
@@ -57,9 +59,9 @@
 
       .wrap { max-width: 860px; margin: 0 auto; padding: 20px 16px 64px; }
 
-      header { border-bottom: 2px solid var(--ink); padding-bottom: 14px; margin-bottom: 18px; }
+      header { border-bottom: 2px solid var(--gold); padding-bottom: 14px; margin-bottom: 18px; }
       header h1 { font-size: 26px; margin: 0; letter-spacing: .01em; font-weight: 700; }
-      header h1 .eee { font-family: ui-monospace, Menlo, Consolas, monospace; }
+      header h1 .eee { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--gold); }
       header .reading { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
       header p.lede { margin: 10px 0 0; max-width: 40em; }
       header p.lede .dry { color: var(--ink-2); }
@@ -191,7 +193,8 @@
       .spec ul { margin: 0; padding-left: 1.3em; }
       .spec li { margin: 3px 0; }
       .spec code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em; background: var(--code-bg); padding: 1px 5px; border-radius: 2px; }
-      footer { margin-top: 36px; font-size: 12.5px; color: var(--ink-2); }
+      footer { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); display: flex; gap: 8px 24px; flex-wrap: wrap; }
+      footer .credit { margin-left: auto; font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; }
       .toast {
         position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(8px);
         background: var(--ink); color: var(--bg); font-size: 13.5px; padding: 8px 16px; border-radius: 3px;
@@ -294,7 +297,7 @@
 
       <section class="spec">
         <h2>.eee 形式（v0.1 ドラフト）</h2>
-        <pre class="mono">#&lt;番号&gt; [&lt;状態&gt;] 緊急性:&lt;段階&gt; S:&lt;スコア&gt; | &lt;内容&gt;
+        <pre class="mono">#&lt;番号&gt; [&lt;状態&gt;] 緊急性:&lt;段階&gt; S:&lt;スコア&gt; GH:&lt;GitHub番号&gt; | &lt;内容&gt;
 
 #1 [open] 緊急性:無 | Gmailで、34os.nekomimi0128.com宛がnekomimi0128.comのフィルタにも入る</pre>
         <ul>
@@ -308,7 +311,7 @@
         </ul>
       </section>
 
-      <footer>IssuEEE — 問題を共有するための、最小の仕組み。以上。</footer>
+      <footer><span>IssuEEE — 問題を共有するための、最小の仕組み。以上。</span><span class="credit">制作:@34osdev_n3</span></footer>
     </div>
 
     <div class="toast" id="toast" role="status"></div>
@@ -318,7 +321,7 @@
         "use strict";
 
         var SAMPLE = "Issues\n#1 [open] 緊急性:無 | Gmailで、34os.nekomimi0128.com宛がnekomimi0128.comのフィルタにも入る\n以上\n";
-        var LINE_RE = /^#(\d+)\s+\[(open|closed)\]\s+緊急性[:：]\s*(\S+)(?:\s+S[:：]\s*(\d+(?:\.\d+)?))?\s*\|\s?(.*)$/;
+        var LINE_RE = /^#(\d+)\s+\[(open|closed)\]\s+緊急性[:：]\s*(\S+)(?:\s+S[:：]\s*(\d+(?:\.\d+)?))?(?:\s+GH[:：]\s*(\d+))?\s*\|\s?(.*)$/;
 
         var entries = []; // {type:'issue', num, status, urgency, text} | {type:'memo', text}
         var currentFileName = "issues.eee";
@@ -335,7 +338,7 @@
             if (line.trim() === "") return;
             var m = line.match(LINE_RE);
             if (m) {
-              out.push({ type: "issue", num: parseInt(m[1], 10), status: m[2], urgency: m[3], score: (m[4] !== undefined ? parseFloat(m[4]) : null), text: m[5] });
+              out.push({ type: "issue", num: parseInt(m[1], 10), status: m[2], urgency: m[3], score: (m[4] !== undefined ? parseFloat(m[4]) : null), gh: (m[5] !== undefined ? parseInt(m[5], 10) : null), text: m[6] });
             } else {
               out.push({ type: "memo", text: line });
             }
@@ -346,7 +349,7 @@
         function serialize() {
           var lines = entries.map(function (e) {
             if (e.type === "issue") {
-              return "#" + e.num + " [" + e.status + "] 緊急性:" + e.urgency + (e.score != null ? " S:" + e.score.toFixed(1) : "") + " | " + e.text;
+              return "#" + e.num + " [" + e.status + "] 緊急性:" + e.urgency + (e.score != null ? " S:" + e.score.toFixed(1) : "") + (e.gh != null ? " GH:" + e.gh : "") + " | " + e.text;
             }
             return e.text;
           });
@@ -445,6 +448,12 @@
               sc.className = "tag s-" + band.k;
               sc.textContent = "S:" + i.score.toFixed(1) + " " + band.label;
               tags.appendChild(sc);
+            }
+            if (i.gh != null) {
+              var gh = document.createElement("span");
+              gh.className = "tag";
+              gh.textContent = "GH:#" + i.gh;
+              tags.appendChild(gh);
             }
             var text = document.createElement("div");
             text.className = "text";
