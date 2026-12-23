@@ -203,7 +203,7 @@
       <h1>IssuEEE <span class="gold">Bot API</span></h1>
       <p class="lead">他のボット・外部プログラムから、IssuEEE の課題ボード（Discord ギルドごと）を HTTP + JSON で操作するためのAPIです。起票・検索・タグ付け・close まで、Discord 上の通常操作と同じ反映（✅・議論スレッド・フォーラムタグ・GitHub 同期）が走ります。</p>
       <div class="badges">
-        <span class="badge">AUTH <b>Bearer キー</b></span>
+        <span class="badge">AUTH <b>Bearer eee_live_…</b></span>
         <span class="badge">FORMAT <b>JSON</b></span>
         <span class="badge">RATE <b>120回/分・キーごと</b></span>
         <span class="badge">起票 <b>冪等・重複検知付き</b></span>
@@ -214,7 +214,7 @@
       <h2>クイックスタート<span class="en">QUICKSTART</span></h2>
       <p class="sec-lead">必要なものは3つだけです。APIのベースURL、発行してもらったAPIキー、対象ギルドのID。キーの発行はサーバー管理者に依頼してください（<a href="#admin">発行手順</a>）。</p>
       <div class="steps">
-        <div class="step"><div class="no">01</div><div class="name">キーをもらう</div><div class="desc">連携先ごとに1つ発行されます。read（読むだけ）か write（起票・変更も可）か、操作できるギルドの範囲がキーに紐付きます。</div></div>
+        <div class="step"><div class="no">01</div><div class="name">キーをもらう</div><div class="desc">連携先ごとに1つ発行されます。キーは <code>eee_live_</code> から始まる52文字です。read（読むだけ）か write（起票・変更も可）か、操作できるギルドの範囲がキーに紐付きます。</div></div>
         <div class="step"><div class="no">02</div><div class="name">疎通を確かめる</div><div class="desc"><code>GET /healthz</code> は認証不要。<code>GET /api/v1/me</code> で自分のキー名・スコープ・対象ギルドを確認できます。</div></div>
         <div class="step"><div class="no">03</div><div class="name">起票する</div><div class="desc">下の1行で課題が1件増え、Discord の監視チャンネルにも通常起票と同じ姿で出ます。</div></div>
       </div>
@@ -232,10 +232,10 @@
 
     <section id="auth">
       <h2>認証とスコープ<span class="en">AUTH</span></h2>
-      <p class="sec-lead">すべての <code>/api/v1/...</code> は Bearer キーが必要です。キーが未設定のサーバーではAPI自体が起動しません（無認証公開の事故防止）。</p>
+      <p class="sec-lead">すべての <code>/api/v1/...</code> は Bearer キーが必要です。キーは必ず <code>eee_live_</code> から始まる52文字（後ろ43文字は256bitランダムの base64url）で、Googleの <code>AIza…</code> のように決まった接頭辞を持ちます。漏れたときにIssuEEEのキーだと分かり、シークレットスキャンでも <code>eee_live_[A-Za-z0-9_-]{43}</code> で拾えます。形式に合わないキーは設定に書いても無効です。キーが未設定のサーバーではAPI自体が起動しません（無認証公開の事故防止）。</p>
       <div class="code">
         <div class="bar"><span>HEADER</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
-        <pre>Authorization: Bearer &lt;APIキー&gt;</pre>
+        <pre>Authorization: Bearer eee_live_&lt;43文字&gt;</pre>
       </div>
       <div class="tblwrap"><table>
         <tr><th>スコープ</th><th>できること</th></tr>
@@ -272,9 +272,9 @@
         <div class="fields">
           <div class="field"><label for="b-url">ベースURL</label><input id="b-url" type="url" placeholder="https://example.up.railway.app" autocomplete="off" spellcheck="false"></div>
           <div class="field"><label for="b-guild">ギルドID</label><input id="b-guild" type="text" inputmode="numeric" placeholder="1575676791593369681" autocomplete="off" spellcheck="false"></div>
-          <div class="field"><label for="b-key">APIキー（任意）</label><input id="b-key" type="password" placeholder="空欄なら $ISSUEEE_API_KEY" autocomplete="off"></div>
+          <div class="field"><label for="b-key">APIキー（任意）</label><input id="b-key" type="password" placeholder="eee_live_…（空欄なら $ISSUEEE_API_KEY）" autocomplete="off"></div>
         </div>
-        <p class="hint">キーは画面表示にも出力にも残しません。生成コマンド内では環境変数名のままにしておくのが安全です。</p>
+        <p class="hint" id="b-key-hint">キーは画面表示にも出力にも残しません。生成コマンド内では環境変数名のままにしておくのが安全です。形式は <code>eee_live_</code> + 43文字です。</p>
         <div class="code">
           <div class="bar"><span>生成結果 — 一覧取得</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
           <pre id="b-out-list"></pre>
@@ -379,20 +379,24 @@ console.log(`#${data.issue.number} として起票しました`);</pre>
 
     <section id="admin">
       <h2>キー発行<span class="en">FOR ADMINS</span></h2>
-      <p class="sec-lead">サーバー管理者向けです。連携先ごとに1つ発行し、名前で区別します。キーは32文字以上のランダム文字列にしてください。</p>
+      <p class="sec-lead">サーバー管理者向けです。連携先ごとに1つ発行し、名前で区別します。キーは <code>eee_live_</code> + 43文字の形式で、専用コマンドで生成してください。接頭辞の無い旧形式キーは無効になるので、ローテーションしてください。</p>
       <div class="code">
         <div class="bar"><span>SHELL — キー生成と設定</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
-        <pre>openssl rand -hex 32
+        <pre>issueee-bot genkey
+<span class="cm"># eee_live_…（52文字）が1つ表示される。その場で環境変数へ入れること</span>
+
+<span class="cm"># openssl でも同じ形式を作れる</span>
+printf 'eee_live_%s\n' "$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
 
 <span class="cm"># 簡易形式: 名前:キー[:read|:write] をカンマ区切り。スコープ省略時は write</span>
-ISSUEEE_API_KEYS="muse-ai:&lt;キー&gt;,viewer:&lt;キー&gt;:read"
+ISSUEEE_API_KEYS="muse-ai:eee_live_…,viewer:eee_live_…:read"
 
 <span class="cm"># JSON形式: 操作できるギルドをキーごとに制限できる（推奨）</span>
-ISSUEEE_API_KEYS_JSON='[{"name":"muse-ai","key":"&lt;キー&gt;","scopes":["read","write"],"guilds":["&lt;guild_id&gt;"]}]'</pre>
+ISSUEEE_API_KEYS_JSON='[{"name":"muse-ai","key":"eee_live_…","scopes":["read","write"],"guilds":["&lt;guild_id&gt;"]}]'</pre>
       </div>
       <ul>
         <li>待受アドレスは <code>ISSUEEE_API_ADDR</code>（例 <code>:8383</code>）→ 無ければ <code>:$PORT</code> → 無ければ <code>:8383</code>。</li>
-        <li>キーの失効は、環境変数から消して再デプロイ（再起動）するだけです。</li>
+        <li>キーの失効は、環境変数から消して再デプロイ（再起動）するだけです。ローテーションは新しい <code>eee_live_…</code> を発行して両側の環境変数を差し替え、再デプロイするだけです。</li>
         <li>連携先には安全な経路でキーを渡すこと。チャットやリポジトリに書かないこと。</li>
         <li>Discord 上の <code>!issueee</code> 連携コマンドは Muse AI 専用の経路として残ります。このAPIは連携先ごとにキーを発行して使う汎用経路です。</li>
       </ul>
@@ -581,7 +585,16 @@ ISSUEEE_API_KEYS_JSON='[{"name":"muse-ai","key":"&lt;キー&gt;","scopes":["read
   var bUrl = document.getElementById("b-url"), bGuild = document.getElementById("b-guild"),
       bKey = document.getElementById("b-key"),
       outList = document.getElementById("b-out-list"), outCreate = document.getElementById("b-out-create");
+  var bKeyHint = document.getElementById("b-key-hint");
   function build(){
+    var kv = bKey.value.trim();
+    if (bKeyHint) {
+      bKeyHint.textContent = !kv
+        ? "キーは画面表示にも出力にも残しません。生成コマンド内では環境変数名のままにしておくのが安全です。形式は eee_live_ + 43文字です。"
+        : (/^eee_live_[A-Za-z0-9_-]{43}$/.test(kv)
+          ? "キーの形式は合っています（eee_live_ + 43文字）。出力には環境変数名だけを残します。"
+          : "そのキーは eee_live_ + 43文字の形式ではありません。旧形式キーは無効なので、再発行してください。");
+    }
     var u = bUrl.value.trim().replace(/\/+$/,"") || "$ISSUEEE_API_URL";
     var g = bGuild.value.trim() || "$GUILD_ID";
     var auth = '  -H "Authorization: Bearer $ISSUEEE_API_KEY"';

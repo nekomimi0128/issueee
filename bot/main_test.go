@@ -722,3 +722,151 @@ func TestExtractTagsNotation(t *testing.T) {
 		t.Fatalf("extract tags: text=%q tags=%v", text, tags)
 	}
 }
+
+func TestParseMuseCommand(t *testing.T) {
+	action, reason, ok := parseMuseCommand("!issueee close 解決を確認した")
+	if !ok || action != "close" || reason != "解決を確認した" {
+		t.Fatalf("close with reason: action=%q reason=%q ok=%v", action, reason, ok)
+	}
+	action, reason, ok = parseMuseCommand("!issueee open")
+	if !ok || action != "open" || reason != "" {
+		t.Fatalf("open without reason: action=%q reason=%q ok=%v", action, reason, ok)
+	}
+	for _, bad := range []string{
+		"!issueee", "!issueee delete 1", "issueee close", "close",
+		"起票ありがとう。Museに伝えたよ。", "!issueeeclose",
+	} {
+		if _, _, ok := parseMuseCommand(bad); ok {
+			t.Fatalf("should not parse as command: %q", bad)
+		}
+	}
+	// 理由は1行に潰して上限で切る
+	_, reason, ok = parseMuseCommand("!issueee close a\nb " + strings.Repeat("あ", 300))
+	if !ok || strings.Contains(reason, "\n") || len([]rune(reason)) > 200 {
+		t.Fatalf("reason flatten/cap: %q", reason)
+	}
+}
+
+func TestMsgMapFindByThread(t *testing.T) {
+	m := &msgMap{refs: map[int]messageRef{
+		1: {ChannelID: "c1", MessageID: "m1"},
+		2: {ChannelID: "c1", MessageID: "m2", ThreadID: "m2"},
+	}}
+	if num, ok := m.findByThread("m2"); !ok || num != 2 {
+		t.Fatalf("findByThread m2: num=%d ok=%v", num, ok)
+	}
+	if _, ok := m.findByThread("m1"); ok {
+		t.Fatal("threadなしの課題は引けないはず")
+	}
+	if _, ok := m.findByThread("unknown"); ok {
+		t.Fatal("未知のスレッドは引けないはず")
+	}
+}
+
+func TestLinkageMessages(t *testing.T) {
+	handoff := issueHandoffMessage(4)
+	for _, want := range []string{
+		"起票を受け付けました。Muse AIへ連携いたします。",
+		`"event": "issue.filed"`,
+		`"issue": "#4"`,
+		`"status": "open"`,
+	} {
+		if !strings.Contains(handoff, want) {
+			t.Fatalf("handoff missing %q:\n%s", want, handoff)
+		}
+	}
+
+	closed := museStatusMessage(4, "closed", "ミス起票のため")
+	for _, want := range []string{
+		"Muse AIの判断を受け付けました。#4 をclosedにいたします。",
+		`"event": "issue.status.changed"`,
+		`"judged_by": "Muse AI"`,
+		`"reason": "ミス起票のため"`,
+		`"reopen": "/open number:4"`,
+	} {
+		if !strings.Contains(closed, want) {
+			t.Fatalf("closed missing %q:\n%s", want, closed)
+		}
+	}
+
+	open := museStatusMessage(4, "open", "")
+	if strings.Contains(open, "reopen") || strings.Contains(open, "reason") {
+		t.Fatalf("open should not carry reopen/reason:\n%s", open)
+	}
+
+	manual := threadStatusMessage(7, "closed")
+	if !strings.Contains(manual, `"changed_by": "manual command"`) ||
+		!strings.Contains(manual, "#7 はclosedです") {
+		t.Fatalf("manual status message:\n%s", manual)
+	}
+
+	// 理由に引用符が入ってもJSONとして壊れない
+	quoted := museStatusMessage(1, "closed", `彼は"完了"と言った`)
+	if !strings.Contains(quoted, `\"完了\"`) {
+		t.Fatalf("reason should be JSON-escaped:\n%s", quoted)
+	}
+}
+
+func TestMusePrivilegedCommands(t *testing.T) {
+	for _, cmd := range []string{
+		"!issueee tag バグ,Wi-Fi",
+		"!issueee urgency 高",
+		"!issueee score 7.5",
+		"!issueee status",
+		"!issueee duplicate #3",
+	} {
+		action, _, ok := parseMuseCommand(cmd)
+		if !ok || action == "" {
+			t.Fatalf("should parse: %q", cmd)
+		}
+	}
+	if _, _, ok := parseMuseCommand("!issueee delete 1"); ok {
+		t.Fatal("delete はMuse専用コマンドではない")
+	}
+
+	merged := mergeTags([]string{"バグ"}, []string{"Wi-Fi", "バグ"})
+	if strings.Join(merged, ",") != "バグ,Wi-Fi" {
+		t.Fatalf("mergeTags: %v", merged)
+	}
+
+	dir := t.TempDir()
+	board := filepath.Join(dir, "issues.eee")
+	num, _, err := addIssue(board, "Wi-Fiが繋がらない", "低", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := setTags(board, num, merged); !ok || err != nil {
+		t.Fatalf("setTags: ok=%v err=%v", ok, err)
+	}
+	if ok, err := setUrgency(board, num, "高"); !ok || err != nil {
+		t.Fatalf("setUrgency: ok=%v err=%v", ok, err)
+	}
+	entries, err := loadOrEmpty(board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := findIssue(entries, num)
+	if idx < 0 {
+		t.Fatalf("issue #%d not found: %v", num, entries)
+	}
+	if entries[idx].urgency != "高" || strings.Join(entries[idx].tags, ",") != "バグ,Wi-Fi" {
+		t.Fatalf("entry after update: %+v", entries[idx])
+	}
+
+	report := museStatusQueryMessage(entries[idx])
+	for _, want := range []string{
+		`"event": "issue.status.report"`,
+		`"urgency": "高"`,
+		`"tags": "バグ,Wi-Fi"`,
+	} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("status report missing %q:\n%s", want, report)
+		}
+	}
+
+	rejected := museRejectedMessage(num, "urgency", "緊急性は 無 / 低 / 高 のいずれかで指定してください")
+	if !strings.Contains(rejected, "受け付けられませんでした") ||
+		!strings.Contains(rejected, `"event": "issue.command.rejected"`) {
+		t.Fatalf("rejected message:\n%s", rejected)
+	}
+}

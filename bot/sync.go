@@ -131,7 +131,13 @@ func applyGitHubState(s *discordgo.Session, guildID string, st guildSettings, e 
 		return
 	}
 	updateReaction(s, st.BoardPath, e.num, it.State)
+	if it.State == "closed" {
+		syncForumTags(s, st.BoardPath, e.num, it.State, "")
+	}
 	updateThreadState(s, st.BoardPath, e.num, it.State)
+	if it.State == "open" {
+		syncForumTags(s, st.BoardPath, e.num, it.State, "")
+	}
 	refreshPresence(s)
 	if st.ChannelID == "" {
 		return

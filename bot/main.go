@@ -26,6 +26,20 @@
 //	ISSUEEE_CHANNEL_ID home guild's watched channel (migration seed)
 //	ISSUEEE_FILE       home guild's board file (migration seed,
 //	                   default ./issues.eee)
+//	ISSUEEE_FORUM_CHANNEL_IDS
+//	                   forum channels whose new posts are auto-filed
+//	                   into IssuEEE (comma separated; default: 34OS
+//	                   公式「質問・サポート」; "none" disables)
+//	ISSUEEE_MUSE_BOT_ID
+//	                   bot allowed to auto-close/open from inside an
+//	                   issue thread with "!issueee close [理由]"
+//	                   (default: Discord Bot「Muse AI」; "none" disables)
+//	ISSUEEE_API_KEYS   Bot連携HTTP APIのキー(eee_live_+43文字。
+//	                   "名前:キー[:read|:write],..."。未設定ならAPI無効。
+//	                   生成は issueee-bot genkey)
+//	ISSUEEE_API_KEYS_JSON
+//	                   同上、JSON形式(ギルド制限も書ける。api.go参照)
+//	ISSUEEE_API_ADDR   APIの待受アドレス(既定 :$PORT、無ければ :8383)
 //
 // Issues filed from a channel message are remembered in a sidecar
 // file next to their board, <board>.msgmap.json, so closing such an
@@ -401,6 +415,53 @@ func setScore(path string, num int, score *float64) (bool, error) {
 	return true, nil
 }
 
+// setTags replaces one issue's tags. found=false means no such number.
+func setTags(path string, num int, tags []string) (bool, error) {
+	entries, err := loadOrEmpty(path)
+	if err != nil {
+		return false, err
+	}
+	idx := findIssue(entries, num)
+	if idx < 0 {
+		return false, nil
+	}
+	entries[idx].tags = tags
+	if err := save(path, entries); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// setUrgency replaces one issue's urgency (無/低/高).
+func setUrgency(path string, num int, urgency string) (bool, error) {
+	entries, err := loadOrEmpty(path)
+	if err != nil {
+		return false, err
+	}
+	idx := findIssue(entries, num)
+	if idx < 0 {
+		return false, nil
+	}
+	entries[idx].urgency = urgency
+	if err := save(path, entries); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// mergeTags returns current plus adds, duplicates removed, order kept.
+func mergeTags(current, adds []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range append(append([]string{}, current...), adds...) {
+		if t != "" && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 func openIssues(path string) ([]entry, error) {
 	entries, err := loadOrEmpty(path)
 	if err != nil {
@@ -564,6 +625,8 @@ type messageRef struct {
 	ChannelID string `json:"channel_id"`
 	MessageID string `json:"message_id"`
 	ThreadID  string `json:"thread_id,omitempty"` // discussion thread started on the message
+	Forum     bool   `json:"forum,omitempty"`     // filed from a forum post (thread is the post itself)
+	ParentID  string `json:"parent_id,omitempty"` // forum channel ID when Forum is set
 }
 
 // msgMap is the persistent sidecar that maps issue numbers to the
@@ -639,6 +702,18 @@ func (m *msgMap) setThread(num int, threadID string) error {
 func (m *msgMap) get(num int) (messageRef, bool) {
 	ref, ok := m.refs[num]
 	return ref, ok
+}
+
+// findByThread returns the issue number whose discussion thread is
+// threadID. Used by the Muse auto-close command, which arrives
+// inside the thread and knows only the thread.
+func (m *msgMap) findByThread(threadID string) (int, bool) {
+	for num, ref := range m.refs {
+		if ref.ThreadID != "" && ref.ThreadID == threadID {
+			return num, true
+		}
+	}
+	return 0, false
 }
 
 // guildSettings is one guild's setup: the channel whose plain
@@ -947,7 +1022,8 @@ const helpText = "**IssuEEE**（イシュースリーイー）— 問題を共�
 	"・監視チャンネルに普通にメッセージを書く → そのまま起票。本文に「S:7.5」「緊急性:高」「タグ:バグ,Wi-Fi」と書くと、その指定で起票されます\n" +
 	"・`/add content:<テキスト> [score:<0.0〜10.0>] [urgency:<無/低/高>] [tags:<タグ1,タグ2>]` → 課題として起票（省略時は緊急性:低・スコアなし）。似た課題があると警告が出ます\n" +
 	"・どのチャンネルのメッセージでも、右クリック → アプリ →「IssuEEEで起票」で起票できます\n" +
-	"・起票すると、そのメッセージに議論用スレッドが自動で開きます（closeでアーカイブ）\n" +
+	"・起票すると、そのメッセージに議論用スレッドが自動で開きます（closeでアーカイブ）。スレッドではMuseがメンションなしで会話し、終わったと判断したら自動でclosedにすることもあります。Muse専用の連携コマンド（!issueee tag / urgency / score / status / duplicate）で分類や状態確認も行います\n" +
+	"・質問・サポートフォーラムへの投稿はIssuEEEへ自動起票され、その投稿のまま管理されます。状態はフォーラムのタグ（解決済み等）へ反映されます。監視チャンネルは短い速報の起票口として残ります\n" +
 	"\n" +
 	"**見る・片付ける**\n" +
 	"・`/list [tag:<タグ>] [query:<検索語>]` → openな課題の一覧（タグ・検索語で絞り込み可）\n" +
@@ -1244,6 +1320,18 @@ func changeScore(board string, num int, score *float64) (bool, error) {
 	return setScore(board, num, score)
 }
 
+func changeTags(board string, num int, tags []string) (bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	return setTags(board, num, tags)
+}
+
+func changeUrgency(board string, num int, urgency string) (bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	return setUrgency(board, num, urgency)
+}
+
 // setGH records the GitHub issue number an issue was forwarded to.
 // found=false means no such number.
 func setGH(path string, num int, gh int) (bool, error) {
@@ -1317,6 +1405,12 @@ func lookupMessage(board string, num int) (messageRef, bool) {
 	return msgMapFor(board).get(num)
 }
 
+func lookupByThread(board, threadID string) (int, bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	return msgMapFor(board).findByThread(threadID)
+}
+
 // doneEmoji marks a finished issue on its original message.
 const doneEmoji = "✅"
 
@@ -1345,9 +1439,14 @@ func startIssueThread(s *discordgo.Session, board, channelID, messageID string, 
 		return
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if err := msgMapFor(board).setThread(num, ch.ID); err != nil {
 		fmt.Fprintf(os.Stderr, "スレッド情報の保存に失敗 (#%d): %v\n", num, err)
+	}
+	mu.Unlock()
+	// 連携が見えるよう、IssuEEE側からも引き継ぎをスレッドへ出す。
+	// Muse AI側の受付メッセージと対になる。
+	if _, err := s.ChannelMessageSend(ch.ID, issueHandoffMessage(num)); err != nil {
+		fmt.Fprintf(os.Stderr, "連携メッセージの送信に失敗 (#%d): %v\n", num, err)
 	}
 }
 
@@ -1403,14 +1502,355 @@ func reply(s *discordgo.Session, m *discordgo.MessageCreate, content string) {
 	}
 }
 
+// defaultMuseBotID is the Discord Bot「Muse AI」. Its worker talks
+// in issue threads and, when it judges an issue done, closes it by
+// posting "!issueee close [理由]" in the thread. Only that bot may
+// use the command; ISSUEEE_MUSE_BOT_ID overrides the ID and "none"
+// disables the command entirely.
+const defaultMuseBotID = "1584418134109061142"
+
+func museBotID() string {
+	if v := os.Getenv("ISSUEEE_MUSE_BOT_ID"); v != "" {
+		return v
+	}
+	return defaultMuseBotID
+}
+
+// dataBlock renders an event as a JSON code block, so the linkage
+// between IssuEEE and Muse AI is visible in the chat as data-like
+// traffic. Values are real state, never decoration. Keys keep the
+// given order (encoding/json would sort map keys, so build manually
+// with quoted values).
+func dataBlock(pairs ...[2]string) string {
+	var b strings.Builder
+	b.WriteString("```json\n{\n")
+	for i, p := range pairs {
+		key, _ := json.Marshal(p[0])
+		val, _ := json.Marshal(p[1])
+		comma := ","
+		if i == len(pairs)-1 {
+			comma = ""
+		}
+		fmt.Fprintf(&b, "  %s: %s%s\n", key, val, comma)
+	}
+	b.WriteString("}\n```")
+	return b.String()
+}
+
+// issueHandoffMessage is posted by IssuEEE into a fresh issue
+// thread, announcing the handoff to Muse AI.
+func issueHandoffMessage(num int) string {
+	return "起票を受け付けました。Muse AIへ連携いたします。\n" + dataBlock(
+		[2]string{"event", "issue.filed"},
+		[2]string{"from", "IssuEEE"},
+		[2]string{"to", "Muse AI"},
+		[2]string{"issue", fmt.Sprintf("#%d", num)},
+		[2]string{"status", "open"},
+		[2]string{"thread", "メンションなしで会話できます"},
+	)
+}
+
+// museStatusMessage confirms a Muse auto-close/open in the thread.
+func museStatusMessage(num int, status, reason string) string {
+	pairs := [][2]string{
+		{"event", "issue.status.changed"},
+		{"from", "Muse AI"},
+		{"to", "IssuEEE"},
+		{"issue", fmt.Sprintf("#%d", num)},
+		{"status", status},
+		{"judged_by", "Muse AI"},
+	}
+	if reason != "" {
+		pairs = append(pairs, [2]string{"reason", reason})
+	}
+	if status == "closed" {
+		pairs = append(pairs,
+			[2]string{"reaction", doneEmoji},
+			[2]string{"thread", "アーカイブしてロックいたします"},
+			[2]string{"reopen", fmt.Sprintf("/open number:%d", num)},
+		)
+	}
+	return fmt.Sprintf("Muse AIの判断を受け付けました。#%d を%sにいたします。\n", num, status) +
+		dataBlock(pairs...)
+}
+
+// threadStatusMessage announces a manual /close or /open in the
+// issue's discussion thread, so state changes are visible there too.
+// museFieldMessage confirms a Muse-only field change (tag /
+// urgency / score) in the thread, before and after as data.
+func museFieldMessage(num int, field, before, after string) string {
+	return fmt.Sprintf("Muse AIの指示を受け付けました。#%d の%sを更新いたしました。\n", num, field) + dataBlock(
+		[2]string{"event", "issue." + field + ".updated"},
+		[2]string{"from", "Muse AI"},
+		[2]string{"to", "IssuEEE"},
+		[2]string{"issue", fmt.Sprintf("#%d", num)},
+		[2]string{"before", before},
+		[2]string{"after", after},
+	)
+}
+
+// museStatusQueryMessage answers "!issueee status" with the issue's
+// current recorded state.
+func museStatusQueryMessage(e entry) string {
+	score := "なし"
+	if e.score != nil {
+		score = fmt.Sprintf("%.1f", *e.score)
+	}
+	gh := "なし"
+	if e.gh > 0 {
+		gh = fmt.Sprintf("#%d", e.gh)
+	}
+	text := e.text
+	if r := []rune(text); len(r) > 120 {
+		text = string(r[:120]) + "…"
+	}
+	return fmt.Sprintf("#%d の現在の状態です。\n", e.num) + dataBlock(
+		[2]string{"event", "issue.status.report"},
+		[2]string{"from", "IssuEEE"},
+		[2]string{"to", "Muse AI"},
+		[2]string{"issue", fmt.Sprintf("#%d", e.num)},
+		[2]string{"status", e.status},
+		[2]string{"urgency", e.urgency},
+		[2]string{"tags", strings.Join(e.tags, ",")},
+		[2]string{"score", score},
+		[2]string{"github", gh},
+		[2]string{"text", text},
+	)
+}
+
+// museRejectedMessage tells Muse AI why a privileged command was
+// refused (bad argument), in the thread.
+func museRejectedMessage(num int, action, why string) string {
+	return "指示を受け付けられませんでした。引数をご確認ください。\n" + dataBlock(
+		[2]string{"event", "issue.command.rejected"},
+		[2]string{"from", "IssuEEE"},
+		[2]string{"to", "Muse AI"},
+		[2]string{"issue", fmt.Sprintf("#%d", num)},
+		[2]string{"command", "!issueee " + action},
+		[2]string{"reason", why},
+	)
+}
+
+func threadStatusMessage(num int, status string) string {
+	return fmt.Sprintf("状態を更新いたしました。#%d は%sです。\n", num, status) + dataBlock(
+		[2]string{"event", "issue.status.changed"},
+		[2]string{"from", "IssuEEE"},
+		[2]string{"issue", fmt.Sprintf("#%d", num)},
+		[2]string{"status", status},
+		[2]string{"changed_by", "manual command"},
+	)
+}
+
+// announceThreadStatus posts threadStatusMessage into the issue's
+// discussion thread when one is recorded. Failures are logged and
+// swallowed; the status change itself already happened.
+func announceThreadStatus(s *discordgo.Session, board string, num int, status string) {
+	ref, ok := lookupMessage(board, num)
+	if !ok || ref.ThreadID == "" {
+		return
+	}
+	if _, err := s.ChannelMessageSend(ref.ThreadID, threadStatusMessage(num, status)); err != nil {
+		fmt.Fprintf(os.Stderr, "スレッドへの状態通知に失敗 (#%d): %v\n", num, err)
+	}
+}
+
+// museActions are the privileged linkage commands only the Muse AI
+// bot may run inside an issue thread:
+//
+//	!issueee close [理由]      closedにする
+//	!issueee open [理由]       openに戻す
+//	!issueee tag <タグ,タグ>   タグを追加する(既存タグは残す)
+//	!issueee urgency <無|低|高> 緊急性 を変更する
+//	!issueee score <0.0-10.0|-> S-Scoreを設定/解除する
+//	!issueee status            現在の状態をデータ形式で返す
+//	!issueee duplicate #<番号> 重複としてタグ付けしてclosedにする
+var museActions = map[string]bool{
+	"close": true, "open": true, "tag": true, "urgency": true,
+	"score": true, "status": true, "duplicate": true,
+}
+
+// parseMuseCommand parses a Muse-only "!issueee <action> [引数…]"
+// command. Anything else is not a command. The argument tail is
+// flattened to one line and capped, since it is quoted back.
+func parseMuseCommand(content string) (action, reason string, ok bool) {
+	fields := strings.Fields(strings.TrimSpace(content))
+	if len(fields) < 2 || fields[0] != "!issueee" {
+		return "", "", false
+	}
+	if !museActions[fields[1]] {
+		return "", "", false
+	}
+	reason = flatten(strings.Join(fields[2:], " "))
+	if r := []rune(reason); len(r) > 200 {
+		reason = string(r[:200])
+	}
+	return fields[1], reason, true
+}
+
+// handleMuseCommand applies a Muse auto-close/open command posted
+// inside an issue's discussion thread. Guards, all required: the
+// author is the Muse bot, the message is in a thread whose parent
+// is this guild's watched channel, and the thread is recorded in
+// the board's msgmap (so the issue number comes from our own
+// records, never from the message text). Already in the target
+// state is a no-op. On close the confirmation is posted before
+// the thread is archived and locked, so it stays readable.
+func handleMuseCommand(s *discordgo.Session, m *discordgo.MessageCreate) {
+	action, reason, ok := parseMuseCommand(m.Content)
+	if !ok {
+		return
+	}
+	st, ok := resolveGuild(m.GuildID)
+	if !ok {
+		return
+	}
+	thread, err := s.Channel(m.ChannelID)
+	if err != nil || (thread.ParentID != st.ChannelID && !isForumChannel(thread.ParentID)) {
+		fmt.Fprintf(os.Stderr, "Museコマンドを無視（監視チャンネル/フォーラム配下のスレッドではない）: channel %s err %v\n", m.ChannelID, err)
+		return
+	}
+	num, ok := lookupByThread(st.BoardPath, m.ChannelID)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "Museコマンドを無視（スレッドに紐付く課題が無い）: thread %s\n", m.ChannelID)
+		return
+	}
+	status := "closed"
+	if action == "open" {
+		status = "open"
+	}
+	entry, found, err := getEntry(st.BoardPath, num)
+	if err != nil || !found {
+		fmt.Fprintf(os.Stderr, "Museコマンドの対象取得に失敗 (#%d): found=%v err=%v\n", num, found, err)
+		return
+	}
+	send := func(content string) {
+		if _, err := s.ChannelMessageSend(m.ChannelID, content); err != nil {
+			fmt.Fprintf(os.Stderr, "Museコマンド応答の送信に失敗 (#%d): %v\n", num, err)
+		}
+	}
+	switch action {
+	case "status":
+		send(museStatusQueryMessage(entry))
+		return
+	case "tag":
+		adds := parseTags(strings.ReplaceAll(reason, " ", ","))
+		if len(adds) == 0 {
+			send(museRejectedMessage(num, action, "タグが指定されていません"))
+			return
+		}
+		merged := mergeTags(entry.tags, adds)
+		if _, err := changeTags(st.BoardPath, num, merged); err != nil {
+			fmt.Fprintf(os.Stderr, "Museコマンドのタグ変更に失敗 (#%d): %v\n", num, err)
+			return
+		}
+		send(museFieldMessage(num, "tags", strings.Join(entry.tags, ","), strings.Join(merged, ",")))
+		return
+	case "urgency":
+		if reason != "無" && reason != "低" && reason != "高" {
+			send(museRejectedMessage(num, action, "緊急性は 無 / 低 / 高 のいずれかで指定してください"))
+			return
+		}
+		if _, err := changeUrgency(st.BoardPath, num, reason); err != nil {
+			fmt.Fprintf(os.Stderr, "Museコマンドの緊急性変更に失敗 (#%d): %v\n", num, err)
+			return
+		}
+		send(museFieldMessage(num, "urgency", entry.urgency, reason))
+		return
+	case "score":
+		var score *float64
+		if reason != "-" && reason != "none" {
+			f, err := strconv.ParseFloat(reason, 64)
+			if err != nil || f < 0 || f > 10 {
+				send(museRejectedMessage(num, action, "S-Scoreは0.0〜10.0、解除は - で指定してください"))
+				return
+			}
+			score = &f
+		}
+		before := "なし"
+		if entry.score != nil {
+			before = fmt.Sprintf("%.1f", *entry.score)
+		}
+		after := "なし"
+		if score != nil {
+			after = fmt.Sprintf("%.1f", *score)
+		}
+		if _, err := changeScore(st.BoardPath, num, score); err != nil {
+			fmt.Fprintf(os.Stderr, "Museコマンドのスコア変更に失敗 (#%d): %v\n", num, err)
+			return
+		}
+		send(museFieldMessage(num, "score", before, after))
+		return
+	case "duplicate":
+		target, err := strconv.Atoi(strings.TrimPrefix(strings.Fields(reason + " ")[0], "#"))
+		if err != nil || target == num {
+			send(museRejectedMessage(num, action, "重複先を #<番号> で指定してください"))
+			return
+		}
+		if _, ok, err := getEntry(st.BoardPath, target); err != nil || !ok {
+			send(museRejectedMessage(num, action, fmt.Sprintf("#%d は見つかりませんでした", target)))
+			return
+		}
+		if _, err := changeTags(st.BoardPath, num, mergeTags(entry.tags, []string{"重複"})); err != nil {
+			fmt.Fprintf(os.Stderr, "Museコマンドの重複タグ付けに失敗 (#%d): %v\n", num, err)
+			return
+		}
+		if entry.status == "closed" {
+			send(museFieldMessage(num, "tags", strings.Join(entry.tags, ","),
+				strings.Join(mergeTags(entry.tags, []string{"重複"}), ",")))
+			return
+		}
+		// 以降は通常のcloseとして処理する。
+		action = "close"
+		status = "closed"
+		reason = fmt.Sprintf("#%d の重複のため", target)
+	}
+	if entry.status == status {
+		fmt.Printf("Museコマンド: #%d は既に %s（何もしない）\n", num, status)
+		return
+	}
+	changed, err := changeStatus(st.BoardPath, num, status)
+	if err != nil || !changed {
+		fmt.Fprintf(os.Stderr, "Museコマンドの状態変更に失敗 (#%d): changed=%v err=%v\n", num, changed, err)
+		return
+	}
+	updateReaction(s, st.BoardPath, num, status)
+	forwardState(m.GuildID, st.BoardPath, num, status)
+	refreshPresence(s)
+	note := museStatusMessage(num, status, reason)
+	if status == "closed" {
+		// フォーラム起票なら状態タグへも反映する(アーカイブ前に)。
+		syncForumTags(s, st.BoardPath, num, status, reason)
+		if _, err := s.ChannelMessageSend(m.ChannelID, note); err != nil {
+			fmt.Fprintf(os.Stderr, "close確認メッセージの送信に失敗 (#%d): %v\n", num, err)
+		}
+		updateThreadState(s, st.BoardPath, num, status)
+	} else {
+		updateThreadState(s, st.BoardPath, num, status)
+		syncForumTags(s, st.BoardPath, num, status, reason)
+		if _, err := s.ChannelMessageSend(m.ChannelID, note); err != nil {
+			fmt.Fprintf(os.Stderr, "open確認メッセージの送信に失敗 (#%d): %v\n", num, err)
+		}
+	}
+	fmt.Printf("Museコマンド: #%d を %s にしました\n", num, status)
+}
+
 func onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	if m.GuildID == "" {
 		return // DMでは何もしない
 	}
-	if m.Author == nil || m.Author.Bot {
+	if m.Author == nil {
 		return
 	}
 	if s.State != nil && s.State.User != nil && m.Author.ID == s.State.User.ID {
+		return
+	}
+	// Muse AI Bot の自動close/open指示だけはBot発言でも受ける。
+	// それ以外のBot発言は従来どおり無視する。
+	if m.Author.ID == museBotID() {
+		handleMuseCommand(s, m)
+		return
+	}
+	if m.Author.Bot {
 		return
 	}
 	st, ok := resolveGuild(m.GuildID)
@@ -1924,6 +2364,7 @@ func onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
 		var lines []string
 		anyFound := false
 		for _, num := range nums {
+			before, existed, _ := getEntry(board, num)
 			found, err := changeStatus(board, num, status)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "状態変更に失敗: %v\n", err)
@@ -1934,7 +2375,20 @@ func onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			if found {
 				anyFound = true
 				updateReaction(s, board, num, status)
+				// 状態が実際に変わったときだけ、議論スレッドにも
+				// データ形式で通知する(closeはアーカイブ前に送る)。
+				changed := existed && before.status != status
+				if changed && status == "closed" {
+					syncForumTags(s, board, num, status, "")
+					announceThreadStatus(s, board, num, status)
+				}
 				updateThreadState(s, board, num, status)
+				if changed && status == "open" {
+					syncForumTags(s, board, num, status, "")
+				}
+				if changed && status == "open" {
+					announceThreadStatus(s, board, num, status)
+				}
 				forwardState(i.GuildID, board, num, status)
 			}
 		}
@@ -2043,6 +2497,17 @@ func envOr(key, def string) string {
 }
 
 func main() {
+	// issueee-bot genkey: Bot連携APIキーを1つ生成して表示するだけ。
+	// 表示されたキーはその場で環境変数へ入れること（ログやチャットに残さない）。
+	if len(os.Args) > 1 && os.Args[1] == "genkey" {
+		key, err := generateAPIKey()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "エラー: キーを生成できませんでした: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(key)
+		return
+	}
 	restoreStateSeed()
 	token := os.Getenv("DISCORD_TOKEN")
 	if token == "" {
@@ -2088,6 +2553,7 @@ func main() {
 	// (Bot -> Privileged Gateway Intents). Slash commands do not need it.
 	dg.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages | discordgo.IntentsMessageContent
 	dg.AddHandler(onMessage)
+	dg.AddHandler(onForumThreadCreate)
 	dg.AddHandler(onInteraction)
 	dg.AddHandler(onReady)
 	dg.AddHandler(onGuildCreate)
@@ -2105,10 +2571,12 @@ func main() {
 		user, configPath, boardsDir, len(cfg.guilds))
 	fmt.Println("Ctrl+C で終了")
 
+	discordSession = dg
 	go pollLoop(dg)
 	go digestLoop(dg)
 	go pollVerifyGrants(dg)
 	go healthLoop(dg)
+	go startAPIServer()
 
 	sc := make(chan os.Signal, 1)
 	signal.Notify(sc, syscall.SIGINT, syscall.SIGTERM)
