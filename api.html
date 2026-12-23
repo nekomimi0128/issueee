@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IssuEEE Bot API — デベロッパー向けドキュメント</title>
+<meta name="description" content="IssuEEE Bot API のデベロッパー向けドキュメント。他のボット・外部プログラムから HTTP + JSON で課題ボードを操作できます。Bearer キー認証、スコープと対象ギルドの制限、重複検知、冪等な起票に対応。">
+<link rel="canonical" href="https://issueee.nekomimi0128.com/api.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="issueee.nekomimi0128.com">
+<meta property="og:title" content="IssuEEE Bot API — デベロッパー向けドキュメント">
+<meta property="og:description" content="他のボット・外部プログラムから HTTP + JSON で IssuEEE の課題ボードを操作するAPI。">
+<meta property="og:url" content="https://issueee.nekomimi0128.com/api.html">
+<link rel="icon" type="image/png" href="issueee-logo.png">
+<style>
+  :root{
+    --bg:#343434; --bg2:#2e2e2e; --panel:#2b2b2b; --panel2:#262626;
+    --line:#4d4a42; --text:#f4f1e8; --sub:#b3aea1; --accent:#D9A834;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Noto Sans Mono",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;border-radius:0}
+  html{scroll-behavior:smooth;scroll-padding-top:84px}
+  body{background:var(--bg);color:var(--text);line-height:1.85;
+    font-family:"BIZ UDGothic","Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  ::selection{background:var(--accent);color:#343434}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  code{font-family:var(--mono);font-size:.92em;color:var(--accent)}
+  p code,li code,td code{background:var(--panel2);border:1px solid var(--line);padding:0 6px;color:var(--text)}
+
+  header{position:fixed;inset:0 0 auto 0;z-index:20;background:var(--bg);border-bottom:2px solid var(--accent)}
+  .nav{max-width:1240px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:26px;flex-wrap:wrap}
+  .nav .logo{font-family:var(--mono);font-size:15px;color:var(--text)}
+  .nav .logo .u{color:var(--accent)}
+  .nav nav{display:flex;gap:20px;font-size:13px;letter-spacing:.1em;margin-left:auto;flex-wrap:wrap}
+  .nav nav a{color:var(--sub)}
+  .nav nav a:hover{color:var(--text);text-decoration:none}
+  .nav nav a.here{color:var(--accent)}
+
+  .layout{max-width:1240px;margin:0 auto;padding:104px 24px 0;display:grid;
+    grid-template-columns:216px minmax(0,1fr);gap:48px;align-items:start}
+  aside{position:sticky;top:84px;font-size:13.5px}
+  aside .toc-h{font-family:var(--mono);font-size:11px;letter-spacing:.3em;color:var(--accent);margin-bottom:12px}
+  aside a{display:block;color:var(--sub);padding:5px 10px;border-left:2px solid var(--line);line-height:1.6}
+  aside a:hover{color:var(--text);text-decoration:none}
+  aside a.on{color:var(--accent);border-left-color:var(--accent);background:var(--bg2)}
+  aside .toc-sub{padding-left:24px;font-size:12.5px}
+  main{min-width:0}
+  .code,.tblwrap,.ep,.builder{max-width:100%}
+
+  .hero .cmdline{font-family:var(--mono);font-size:13.5px;color:var(--sub)}
+  .hero .cmdline .u{color:var(--accent)} .hero .cmdline .c{color:var(--text)}
+  .hero h1{font-size:clamp(38px,6vw,64px);line-height:1.15;letter-spacing:.03em;margin-top:16px}
+  .hero h1 .gold{color:var(--accent)}
+  .hero .lead{margin-top:20px;max-width:44em;color:#d8d3c6;font-size:16.5px;line-height:2.05}
+  .badges{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}
+  .badge{font-family:var(--mono);font-size:12px;letter-spacing:.08em;border:1px solid var(--line);
+    color:var(--sub);padding:4px 12px}
+  .badge b{color:var(--accent);font-weight:400}
+
+  section{padding-top:72px}
+  h2{font-size:clamp(24px,3.6vw,34px);letter-spacing:.06em;line-height:1.35;margin-bottom:8px}
+  h2 .en{font-family:var(--mono);font-size:12px;letter-spacing:.32em;color:var(--accent);
+    font-weight:400;margin-left:16px;vertical-align:middle}
+  h3{font-size:18px;letter-spacing:.05em;margin:36px 0 10px}
+  .sec-lead{color:#d8d3c6;max-width:46em;margin-bottom:22px}
+  p{max-width:46em}
+  ul{max-width:46em;padding-left:1.3em}
+  li{margin:4px 0}
+
+  .code{position:relative;background:var(--panel2);border:1px solid var(--line);margin:16px 0 24px}
+  .code .bar{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);
+    padding:6px 10px 6px 16px;font-family:var(--mono);font-size:11.5px;color:var(--sub);letter-spacing:.12em}
+  .code .bar .sp{flex:1}
+  .code pre{font-family:var(--mono);font-size:13.5px;line-height:1.8;padding:16px 18px;
+    overflow-x:auto;white-space:pre;color:var(--text)}
+  .code pre .cm{color:#8f8a7c}
+  .code pre .st{color:var(--accent)}
+  .copybtn{font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;background:transparent;
+    color:var(--sub);border:1px solid var(--line);padding:3px 12px;cursor:pointer}
+  .copybtn:hover{color:#343434;background:var(--accent);border-color:var(--accent)}
+  .tabs{display:flex;gap:0}
+  .tab{font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;background:transparent;
+    color:var(--sub);border:1px solid var(--line);padding:3px 14px;cursor:pointer;margin-left:-1px}
+  .tab.on{color:#343434;background:var(--accent);border-color:var(--accent)}
+
+  .steps{border-top:1px solid var(--line);margin-top:8px}
+  .step{display:flex;gap:28px;padding:22px 4px;border-bottom:1px solid var(--line);align-items:baseline}
+  .step .no{font-family:var(--mono);font-size:15px;color:var(--accent);min-width:2.6em}
+  .step .name{font-size:17px;font-weight:700;min-width:9em;letter-spacing:.04em}
+  .step .desc{color:#d8d3c6;font-size:14.5px}
+
+  .note{border-left:3px solid var(--accent);background:var(--bg2);padding:14px 18px;margin:18px 0;max-width:46em}
+  .note .k{font-family:var(--mono);font-size:11.5px;letter-spacing:.24em;color:var(--accent);display:block;margin-bottom:4px}
+  .note p{font-size:14.5px;color:#d8d3c6}
+
+  table{border-collapse:collapse;width:100%;max-width:56em;margin:16px 0 24px;font-size:14px}
+  th,td{border:1px solid var(--line);padding:9px 14px;text-align:left;vertical-align:top;line-height:1.75}
+  th{font-family:var(--mono);font-size:11.5px;letter-spacing:.18em;color:var(--accent);
+    background:var(--panel);font-weight:400;white-space:nowrap}
+  td{color:#d8d3c6}
+  td:first-child{color:var(--text)}
+  .tblwrap{overflow-x:auto}
+
+  .builder{border:1px solid var(--accent);background:var(--panel);padding:22px 22px 8px;margin:20px 0 8px}
+  .builder h3{margin-top:0}
+  .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:16px 0 4px}
+  .field label{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:var(--sub);margin-bottom:5px}
+  .field input{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    font-family:var(--mono);font-size:13.5px;padding:9px 12px}
+  .field input:focus{border-color:var(--accent);outline:none}
+  .builder .hint{font-size:12.5px;color:var(--sub);margin-top:10px}
+
+  .ep-tools{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:20px 0 6px}
+  .search{flex:1;min-width:220px;position:relative}
+  .search input{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    font-size:14.5px;padding:11px 44px 11px 14px;font-family:inherit}
+  .search input:focus{border-color:var(--accent);outline:none}
+  .search kbd{position:absolute;right:12px;top:50%;transform:translateY(-50%);
+    font-family:var(--mono);font-size:11px;color:var(--sub);border:1px solid var(--line);padding:1px 7px}
+  .chip{font-family:var(--mono);font-size:12px;letter-spacing:.08em;background:transparent;color:var(--sub);
+    border:1px solid var(--line);padding:8px 16px;cursor:pointer}
+  .chip:hover{color:var(--text)}
+  .chip.on{color:#343434;background:var(--accent);border-color:var(--accent)}
+  .ep-count{font-family:var(--mono);font-size:12px;color:var(--sub);letter-spacing:.1em}
+
+  .ep{border:1px solid var(--line);margin-top:14px;background:var(--bg2)}
+  .ep-head{width:100%;display:flex;align-items:center;gap:16px;text-align:left;cursor:pointer;
+    background:transparent;border:0;color:var(--text);padding:16px 18px;font-family:inherit;flex-wrap:wrap}
+  .ep-head:hover{background:var(--panel)}
+  .method{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.1em;
+    padding:3px 0;width:64px;text-align:center;flex:none}
+  .m-get{border:1px solid var(--accent);color:var(--accent)}
+  .m-post{background:var(--accent);color:#343434;border:1px solid var(--accent)}
+  .m-patch{border:1px solid var(--text);color:var(--text)}
+  .ep-path{font-family:var(--mono);font-size:14px;word-break:break-all}
+  .ep-path .var{color:var(--accent)}
+  .ep-desc{color:var(--sub);font-size:13.5px;margin-left:auto}
+  .ep-scope{font-family:var(--mono);font-size:11px;color:var(--sub);border:1px solid var(--line);padding:2px 9px;flex:none}
+  .ep-body{display:none;border-top:1px solid var(--line);padding:20px 22px 8px}
+  .ep.open .ep-body{display:block}
+  .ep-body p,.ep-body li{font-size:14.5px;color:#d8d3c6}
+  .ep-body h4{font-family:var(--mono);font-size:11.5px;letter-spacing:.24em;color:var(--accent);
+    font-weight:400;margin:22px 0 8px}
+  .ep-body h4:first-child{margin-top:0}
+  .hidden{display:none!important}
+  .noresult{border:1px dashed var(--line);color:var(--sub);padding:26px;text-align:center;margin-top:14px;font-size:14px}
+
+  footer{border-top:1px solid var(--line);margin-top:110px}
+  .foot{max-width:1240px;margin:0 auto;padding:40px 24px 52px;display:flex;gap:16px 48px;flex-wrap:wrap;align-items:baseline}
+  .foot .copy{font-size:13px;color:var(--sub);margin-right:auto}
+  .foot .credits{font-size:13px;color:var(--sub)}
+  .foot .credits b{color:var(--text);font-weight:400}
+
+  @media (max-width:900px){
+    .layout{grid-template-columns:minmax(0,1fr);gap:0;padding:118px 16px 0}
+    .nav{padding:10px 16px;gap:10px 18px}
+    .nav nav{margin-left:0}
+    aside{position:static;display:flex;gap:6px;overflow-x:auto;padding-bottom:14px;margin-bottom:10px;
+      border-bottom:1px solid var(--line);white-space:nowrap}
+    aside .toc-h{display:none}
+    aside a{border:1px solid var(--line);padding:5px 14px}
+    aside a.on{border-color:var(--accent)}
+    aside .toc-sub{display:none}
+    .step{flex-wrap:wrap;gap:8px 20px}
+    .ep-desc{margin-left:80px;width:100%}
+  }
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <div class="nav">
+    <a class="logo" href="index.html"><span class="u">issueee</span>@web:~$</a>
+    <nav>
+      <a href="index.html">About</a>
+      <a href="viewer.html">Viewer</a>
+      <a href="api.html" class="here">API</a>
+      <a href="https://github.com/nekomimi0128/issueee">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="layout">
+  <aside aria-label="目次">
+    <div class="toc-h">CONTENTS</div>
+    <a href="#quickstart">クイックスタート</a>
+    <a href="#auth">認証とスコープ</a>
+    <a href="#key-rules" class="toc-sub">キーの禁忌</a>
+    <a href="#builder">リクエスト生成</a>
+    <a href="#endpoints">エンドポイント</a>
+    <a href="#object">課題オブジェクト</a>
+    <a href="#errors">エラー</a>
+    <a href="#limits">制限と作法</a>
+    <a href="#admin">キー発行（管理者）</a>
+  </aside>
+
+  <main>
+    <div class="hero">
+      <p class="cmdline"><span class="u">issueee</span>@web:~$ <span class="c">cat api.md</span></p>
+      <h1>IssuEEE <span class="gold">Bot API</span></h1>
+      <p class="lead">他のボット・外部プログラムから、IssuEEE の課題ボード（Discord ギルドごと）を HTTP + JSON で操作するためのAPIです。起票・検索・タグ付け・close まで、Discord 上の通常操作と同じ反映（✅・議論スレッド・フォーラムタグ・GitHub 同期）が走ります。</p>
+      <div class="badges">
+        <span class="badge">AUTH <b>Bearer キー</b></span>
+        <span class="badge">FORMAT <b>JSON</b></span>
+        <span class="badge">RATE <b>120回/分・キーごと</b></span>
+        <span class="badge">起票 <b>冪等・重複検知付き</b></span>
+      </div>
+    </div>
+
+    <section id="quickstart">
+      <h2>クイックスタート<span class="en">QUICKSTART</span></h2>
+      <p class="sec-lead">必要なものは3つだけです。APIのベースURL、発行してもらったAPIキー、対象ギルドのID。キーの発行はサーバー管理者に依頼してください（<a href="#admin">発行手順</a>）。</p>
+      <div class="steps">
+        <div class="step"><div class="no">01</div><div class="name">キーをもらう</div><div class="desc">連携先ごとに1つ発行されます。read（読むだけ）か write（起票・変更も可）か、操作できるギルドの範囲がキーに紐付きます。</div></div>
+        <div class="step"><div class="no">02</div><div class="name">疎通を確かめる</div><div class="desc"><code>GET /healthz</code> は認証不要。<code>GET /api/v1/me</code> で自分のキー名・スコープ・対象ギルドを確認できます。</div></div>
+        <div class="step"><div class="no">03</div><div class="name">起票する</div><div class="desc">下の1行で課題が1件増え、Discord の監視チャンネルにも通常起票と同じ姿で出ます。</div></div>
+      </div>
+      <div class="code">
+        <div class="bar"><span>SHELL — 起票</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
+        <pre>curl -X POST "$ISSUEEE_API_URL/api/v1/guilds/$GUILD_ID/issues" \
+  -H "Authorization: Bearer $ISSUEEE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: &lt;再送しても同じ値&gt;" \
+  -d '{"text":"Wi-Fiが繋がらない","urgency":"高","score":7.5,"tags":["バグ","Wi-Fi"]}'</pre>
+      </div>
+      <div class="note"><span class="k">ベースURLについて</span>
+      <p>ベースURLはデプロイ先ごとに決まります。同じ Railway プロジェクト内のボット同士なら private networking（<code>http://&lt;service&gt;.railway.internal:$PORT</code>）で届き、外部公開は不要です。外部から使う場合は公開ドメイン＋<strong>必ず HTTPS 経由</strong>でキーを送ってください。</p></div>
+    </section>
+
+    <section id="auth">
+      <h2>認証とスコープ<span class="en">AUTH</span></h2>
+      <p class="sec-lead">すべての <code>/api/v1/...</code> は Bearer キーが必要です。キーが未設定のサーバーではAPI自体が起動しません（無認証公開の事故防止）。</p>
+      <div class="code">
+        <div class="bar"><span>HEADER</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
+        <pre>Authorization: Bearer &lt;APIキー&gt;</pre>
+      </div>
+      <div class="tblwrap"><table>
+        <tr><th>スコープ</th><th>できること</th></tr>
+        <tr><td><code>read</code></td><td>一覧・検索・1件取得・重複チェックのみ</td></tr>
+        <tr><td><code>write</code></td><td>起票・変更（PATCH）・close / open も可。read を含みます</td></tr>
+      </table></div>
+      <ul>
+        <li>キーごとに<strong>操作できるギルドを制限</strong>できます。対象外ギルドへのリクエストは <code>403 forbidden</code> です。</li>
+        <li>ギルドは Discord 側で <code>/setup</code> 済みであることが前提です。未設定は <code>404 guild_not_setup</code>。</li>
+      </ul>
+
+      <h3 id="key-rules">キーの扱い — これは禁忌です</h3>
+      <p class="sec-lead">APIキーは、そのギルドのボードを読み書きできる鍵そのものです。漏れたら、他人があなたのボットになりすまして起票も close もできます。次のことは<strong>絶対にしないでください</strong>。</p>
+      <div class="tblwrap"><table>
+        <tr><th>禁忌</th><th>なぜダメか</th><th>代わりに</th></tr>
+        <tr><td><strong>ソースコードにハードコード</strong>する</td><td>リポジトリを見た全員に鍵が渡ります。公開リポジトリなら数分で拾われます</td><td>環境変数（<code>ISSUEEE_API_KEY</code>）やシークレット管理から読む</td></tr>
+        <tr><td>Git にコミットする（<code>.env</code> 含む）</td><td>履歴に残り続け、後から消しても過去のコミットから読めます</td><td><code>.env</code> は <code>.gitignore</code> に入れる。コミット前に差分を確認</td></tr>
+        <tr><td>ブラウザ側JS・スマホアプリに埋め込む</td><td>配布物の中身は誰でも取り出せます。難読化しても同じです</td><td>自分のサーバーを経由させ、キーはサーバー側だけに置く</td></tr>
+        <tr><td>チャット・SNS・スクリーンショットに貼る</td><td>転送・検索・画像認識で広がります。消しても手遅れなことがあります</td><td>安全な経路で渡す。貼ってしまったら即失効・再発行</td></tr>
+        <tr><td>ログやエラーメッセージに出す</td><td>ログの共有・保存先から漏れます</td><td><code>Authorization</code> ヘッダーはログで伏せる</td></tr>
+        <tr><td>平文HTTPで送る</td><td>経路上でそのまま読めます</td><td>外部からは必ず HTTPS。同一プロジェクト内は private networking</td></tr>
+        <tr><td>1つのキーを全連携で使い回す</td><td>1か所漏れると全部止めるしかなくなります。誰の操作かも追えません</td><td>連携先ごとに発行し、名前で区別する</td></tr>
+        <tr><td>念のため write で発行する</td><td>漏れたときの被害が読み取りだけでは済みません</td><td>読むだけなら read。対象ギルドも最小限に絞る</td></tr>
+      </table></div>
+      <div class="note"><span class="k">漏れたら</span>
+      <p>迷わず失効です。サーバー側の環境変数からそのキーを消して再デプロイ（再起動）すれば、その瞬間から使えなくなります。新しいキーを発行し直して連携先に渡してください。「たぶん見られていない」は根拠になりません。</p></div>
+    </section>
+
+    <section id="builder">
+      <h2>リクエスト生成<span class="en">BUILDER</span></h2>
+      <p class="sec-lead">値を入れると、そのまま貼れるコマンドになります。入力はこのページの中だけで使い、どこにも送信されません。キーは空欄のままでも <code>$ISSUEEE_API_KEY</code> として出力されます。</p>
+      <div class="builder">
+        <h3>あなたの環境</h3>
+        <div class="fields">
+          <div class="field"><label for="b-url">ベースURL</label><input id="b-url" type="url" placeholder="https://example.up.railway.app" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="b-guild">ギルドID</label><input id="b-guild" type="text" inputmode="numeric" placeholder="1575676791593369681" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="b-key">APIキー（任意）</label><input id="b-key" type="password" placeholder="空欄なら $ISSUEEE_API_KEY" autocomplete="off"></div>
+        </div>
+        <p class="hint">キーは画面表示にも出力にも残しません。生成コマンド内では環境変数名のままにしておくのが安全です。</p>
+        <div class="code">
+          <div class="bar"><span>生成結果 — 一覧取得</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
+          <pre id="b-out-list"></pre>
+        </div>
+        <div class="code">
+          <div class="bar"><span>生成結果 — 起票</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
+          <pre id="b-out-create"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="endpoints">
+      <h2>エンドポイント<span class="en">ENDPOINTS</span></h2>
+      <p class="sec-lead">9本だけです。行を開くとパラメータと curl / Node.js の例が出ます。検索は <kbd>/</kbd> キーでも開けます。</p>
+      <div class="ep-tools">
+        <div class="search"><input id="ep-search" type="search" placeholder="パス・内容・タグで絞り込む（例: close、検索、起票）" aria-label="エンドポイント検索"><kbd>/</kbd></div>
+        <button class="chip on" type="button" data-m="ALL">ALL</button>
+        <button class="chip" type="button" data-m="GET">GET</button>
+        <button class="chip" type="button" data-m="POST">POST</button>
+        <button class="chip" type="button" data-m="PATCH">PATCH</button>
+        <span class="ep-count" id="ep-count"></span>
+      </div>
+      <div id="ep-list"></div>
+      <div class="noresult hidden" id="ep-none">該当するエンドポイントがありません。検索語を短くしてみてください。</div>
+    </section>
+
+    <section id="object">
+      <h2>課題オブジェクト<span class="en">ISSUE OBJECT</span></h2>
+      <p class="sec-lead">一覧・取得・起票・変更の応答に入る課題は、すべてこの形です。</p>
+      <div class="code">
+        <div class="bar"><span>JSON</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
+        <pre>{
+  "guild_id": "1575676791593369681",
+  "number": 4,
+  "status": "open",
+  "urgency": "高",
+  "score": 7.5,
+  "score_band": "高",
+  "github_issue": 42,
+  "tags": ["バグ", "Wi-Fi"],
+  "text": "Wi-Fiが繋がらない"
+}</pre>
+      </div>
+      <div class="tblwrap"><table>
+        <tr><th>フィールド</th><th>型</th><th>意味</th></tr>
+        <tr><td><code>guild_id</code></td><td>string</td><td>ボードのギルドID</td></tr>
+        <tr><td><code>number</code></td><td>number</td><td>課題番号。1からの連番で、URL の <code>{number}</code> に使います</td></tr>
+        <tr><td><code>status</code></td><td>string</td><td><code>open</code> / <code>closed</code></td></tr>
+        <tr><td><code>urgency</code></td><td>string</td><td>緊急性。<code>無</code> / <code>低</code> / <code>高</code></td></tr>
+        <tr><td><code>score</code></td><td>number | null</td><td>S-Score（深刻度 0.0〜10.0）。無いとき <code>null</code></td></tr>
+        <tr><td><code>score_band</code></td><td>string</td><td>スコアから導出される帯（なし / 低 / 中 / 高 / 致命的）</td></tr>
+        <tr><td><code>github_issue</code></td><td>number | null</td><td>GitHub 同期先の Issue 番号。未同期は <code>null</code></td></tr>
+        <tr><td><code>tags</code></td><td>string[]</td><td>タグ。無いとき <code>[]</code></td></tr>
+        <tr><td><code>text</code></td><td>string</td><td>課題の内容（1行）</td></tr>
+      </table></div>
+    </section>
+
+    <section id="errors">
+      <h2>エラー<span class="en">ERRORS</span></h2>
+      <p class="sec-lead">エラーは常にこの形で返ります。<code>code</code> で分岐し、<code>message</code> はそのままログに出せます。</p>
+      <div class="code">
+        <div class="bar"><span>JSON</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
+        <pre>{"error": {"code": "unauthorized", "message": "有効なAPIキーがありません"}}</pre>
+      </div>
+      <div class="tblwrap"><table>
+        <tr><th>HTTP</th><th>code</th><th>意味と対処</th></tr>
+        <tr><td>400</td><td><code>bad_request</code></td><td>入力が不正。フィールド名・値の範囲を確認</td></tr>
+        <tr><td>401</td><td><code>unauthorized</code></td><td>キーが無い・違う。<code>Authorization</code> ヘッダーを確認</td></tr>
+        <tr><td>403</td><td><code>forbidden</code></td><td>スコープ不足、または対象外ギルド。write が要る操作に read キーを使っていないか確認</td></tr>
+        <tr><td>404</td><td><code>guild_not_setup</code> / <code>not_found</code></td><td>ギルド未設定 / 課題が無い</td></tr>
+        <tr><td>429</td><td><code>rate_limited</code></td><td>120回/分（キーごと）超過。少し待って再送</td></tr>
+        <tr><td>500</td><td><code>internal</code></td><td>サーバー側の失敗。再送しても直らなければ管理者へ</td></tr>
+      </table></div>
+    </section>
+
+    <section id="limits">
+      <h2>制限と作法<span class="en">LIMITS</span></h2>
+      <div class="steps">
+        <div class="step"><div class="no">—</div><div class="name">レート制限</div><div class="desc">120回/分・キーごと。超えると <code>429 rate_limited</code>。一覧は <code>?q=</code> と <code>?tag=</code> で絞ってから取るのが作法です。</div></div>
+        <div class="step"><div class="no">—</div><div class="name">冪等な起票</div><div class="desc">起票に <code>Idempotency-Key</code> ヘッダーを付けると、同じキーでの再送は二重起票せず最初の課題を <code>200 {"created": false}</code> で返します（24時間有効）。ネットワーク再試行するボットは、元のメッセージID等を付けることを推奨します。</div></div>
+        <div class="step"><div class="no">—</div><div class="name">重複検知</div><div class="desc">起票応答の <code>duplicates</code> に、似ている既存課題が類似度付きで入ります。警告だけで起票は止まりません。起票前に確かめたいだけなら <code>POST .../duplicates</code> を使ってください。</div></div>
+        <div class="step"><div class="no">—</div><div class="name">本文の扱い</div><div class="desc"><code>text</code> の改行は空白に潰され、1000文字で切られます。本体は1行1件の .eee 形式だからです。</div></div>
+        <div class="step"><div class="no">—</div><div class="name">状態変更の反映</div><div class="desc">状態が実際に変わったときだけ、Discord の ✅・議論スレッド・フォーラム状態タグ・GitHub 同期が走ります。既にその状態なら <code>200 {"changed": false}</code> で何も起きません。</div></div>
+      </div>
+      <h3>Node.js の例</h3>
+      <div class="code">
+        <div class="bar"><span>NODE.JS — 起票</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
+        <pre>const res = await fetch(`${process.env.ISSUEEE_API_URL}/api/v1/guilds/${guildId}/issues`, {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.ISSUEEE_API_KEY}`,
+    "Content-Type": "application/json",
+    "Idempotency-Key": messageId, // 再送対策に元のメッセージID等
+  },
+  body: JSON.stringify({ text: "不具合の内容", urgency: "高", tags: ["バグ"] }),
+});
+const data = await res.json();
+if (!res.ok) throw new Error(data.error.message);
+console.log(`#${data.issue.number} として起票しました`);</pre>
+      </div>
+    </section>
+
+    <section id="admin">
+      <h2>キー発行<span class="en">FOR ADMINS</span></h2>
+      <p class="sec-lead">サーバー管理者向けです。連携先ごとに1つ発行し、名前で区別します。キーは32文字以上のランダム文字列にしてください。</p>
+      <div class="code">
+        <div class="bar"><span>SHELL — キー生成と設定</span><span class="sp"></span><button class="copybtn" type="button">コピー</button></div>
+        <pre>openssl rand -hex 32
+
+<span class="cm"># 簡易形式: 名前:キー[:read|:write] をカンマ区切り。スコープ省略時は write</span>
+ISSUEEE_API_KEYS="muse-ai:&lt;キー&gt;,viewer:&lt;キー&gt;:read"
+
+<span class="cm"># JSON形式: 操作できるギルドをキーごとに制限できる（推奨）</span>
+ISSUEEE_API_KEYS_JSON='[{"name":"muse-ai","key":"&lt;キー&gt;","scopes":["read","write"],"guilds":["&lt;guild_id&gt;"]}]'</pre>
+      </div>
+      <ul>
+        <li>待受アドレスは <code>ISSUEEE_API_ADDR</code>（例 <code>:8383</code>）→ 無ければ <code>:$PORT</code> → 無ければ <code>:8383</code>。</li>
+        <li>キーの失効は、環境変数から消して再デプロイ（再起動）するだけです。</li>
+        <li>連携先には安全な経路でキーを渡すこと。チャットやリポジトリに書かないこと。</li>
+        <li>Discord 上の <code>!issueee</code> 連携コマンドは Muse AI 専用の経路として残ります。このAPIは連携先ごとにキーを発行して使う汎用経路です。</li>
+      </ul>
+      <div class="note"><span class="k">原本</span>
+      <p>このページの原本はリポジトリの <a href="https://github.com/nekomimi0128/issueee/blob/main/bot/API.md">bot/API.md</a> です。食い違ったら原本が正です。</p></div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <div class="foot">
+    <div class="copy">© 2026 IssuEEE — issueee.nekomimi0128.com</div>
+    <div class="credits">制作:@34osdev_n3 ／ 発案: <b>ねこみみ</b> ／ 共同開発: <b>白鳳</b> ／ 実装: <b>Muse</b></div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+  var G = "$GUILD_ID", U = "$ISSUEEE_API_URL", K = "$ISSUEEE_API_KEY";
+  function curl(method, path, body, extra){
+    var lines = ['curl -X ' + method + ' "' + U + path + '" \\',
+      '  -H "Authorization: Bearer ' + K + '"'];
+    if (extra) lines.push('  -H "' + extra + '"');
+    if (body) {
+      lines[lines.length-1] += ' \\';
+      lines.push('  -H "Content-Type: application/json" \\');
+      lines.push("  -d '" + body + "'");
+    }
+    return lines.join("\n");
+  }
+  function js(method, path, body){
+    var s = 'const res = await fetch(`${process.env.ISSUEEE_API_URL}' + path.replace(G, "${guildId}") + '`, {\n' +
+      '  method: "' + method + '",\n' +
+      '  headers: {\n    Authorization: `Bearer ${process.env.ISSUEEE_API_KEY}`,';
+    if (body) s += '\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify(' + body + '),';
+    else s += '\n  },';
+    s += '\n});\nconst data = await res.json();\nif (!res.ok) throw new Error(data.error.message);';
+    return s;
+  }
+
+  var EPS = [
+    {m:"GET", p:"/healthz", scope:"認証不要", d:"死活確認",
+     desc:"サーバーが生きているかだけを返します。監視・起動待ちに使ってください。",
+     res:'{"ok": true, "service": "issueee"}',
+     curl:'curl "' + U + '/healthz"',
+     js:'const res = await fetch(`${process.env.ISSUEEE_API_URL}/healthz`);\nconst data = await res.json(); // { ok: true, service: "issueee" }'},
+    {m:"GET", p:"/api/v1/me", scope:"read", d:"自分のキー情報",
+     desc:"使っているキーの名前・スコープ・対象ギルドを返します。接続直後の自己確認に。",
+     res:'{"name": "muse-ai", "scopes": ["read", "write"], "guilds": ["1575676791593369681"]}',
+     curl:curl("GET","/api/v1/me"), js:js("GET","/api/v1/me")},
+    {m:"GET", p:"/api/v1/guilds/{guild_id}/issues", scope:"read", d:"一覧・検索",
+     desc:"課題の一覧。既定は open のみ。検索語は空白区切りANDで、本文・タグ・番号が対象です。",
+     params:[["status","open | closed | all（既定 open）"],["q","検索語。空白区切りAND"],["tag","タグで絞り込み"]],
+     res:'{"issues": [ { "number": 4, "status": "open", "text": "Wi-Fiが繋がらない", "...": "..." } ]}',
+     curl:curl("GET","/api/v1/guilds/"+G+"/issues?status=open&q=Wi-Fi&tag=バグ"),
+     js:js("GET","/api/v1/guilds/"+G+"/issues?status=open")},
+    {m:"POST", p:"/api/v1/guilds/{guild_id}/issues", scope:"write", d:"起票",
+     desc:"課題を1件追加します。Discord 監視チャンネルへの通知と議論スレッド作成も通常起票と同じく走ります。応答の duplicates は重複検知の警告で、起票は止まりません。",
+     params:[["text","必須。改行は空白に潰され1000文字で切られます"],["urgency","無 | 低 | 高（既定 低）"],["score","0.0〜10.0 の S-Score（任意）"],["tags","文字列の配列（任意）"],["notify","false で Discord 通知とスレッド作成を省略"],["Idempotency-Key","ヘッダー。同じ値の再送は二重起票しません（24時間）"]],
+     res:'201 {"issue": {"number": 5, "status": "open", "...": "..."}, "created": true, "duplicates": []}',
+     curl:curl("POST","/api/v1/guilds/"+G+"/issues",'{"text":"Wi-Fiが繋がらない","urgency":"高","score":7.5,"tags":["バグ","Wi-Fi"]}',"Idempotency-Key: <再送しても同じ値>"),
+     js:js("POST","/api/v1/guilds/"+G+"/issues",'{ text: "Wi-Fiが繋がらない", urgency: "高", tags: ["バグ"] }')},
+    {m:"POST", p:"/api/v1/guilds/{guild_id}/duplicates", scope:"read", d:"重複チェックだけ",
+     desc:"起票せずに、似ている既存課題だけを類似度付きで返します。起票前の確認用。",
+     params:[["text","必須。確かめたい内容"]],
+     res:'{"duplicates": [ {"issue": {"number": 4, "...": "..."}, "similarity": 0.82} ]}',
+     curl:curl("POST","/api/v1/guilds/"+G+"/duplicates",'{"text":"Wi-Fiが繋がらない"}'),
+     js:js("POST","/api/v1/guilds/"+G+"/duplicates",'{ text: "Wi-Fiが繋がらない" }')},
+    {m:"GET", p:"/api/v1/guilds/{guild_id}/issues/{number}", scope:"read", d:"1件取得",
+     desc:"番号で課題を1件取得します。無ければ 404 not_found。",
+     res:'{"issue": {"number": 4, "status": "open", "urgency": "高", "score": 7.5, "tags": ["バグ"], "text": "Wi-Fiが繋がらない"}}',
+     curl:curl("GET","/api/v1/guilds/"+G+"/issues/4"),
+     js:js("GET","/api/v1/guilds/"+G+"/issues/4")},
+    {m:"PATCH", p:"/api/v1/guilds/{guild_id}/issues/{number}", scope:"write", d:"部分変更",
+     desc:"送ったフィールドだけ変わります。全部検証してから適用するので、半端には変わりません。",
+     params:[["status","open | closed"],["reason","状態タグ判定に使われます（「重複」「ミス起票」等なら解決済みにしない）"],["urgency","無 | 低 | 高"],["score","数値で設定、null で解除"],["tags","置き換え"],["add_tags","追加。既存タグは残ります"]],
+     res:'{"issue": {"number": 4, "status": "closed", "...": "..."}, "changed": true}',
+     curl:curl("PATCH","/api/v1/guilds/"+G+"/issues/4",'{"status":"closed","reason":"直した","add_tags":["要確認"]}'),
+     js:js("PATCH","/api/v1/guilds/"+G+"/issues/4",'{ status: "closed", reason: "直した" }')},
+    {m:"POST", p:"/api/v1/guilds/{guild_id}/issues/{number}/close", scope:"write", d:"closed にする",
+     desc:"課題を閉じます。本文は省略可。既に closed なら 200 {\"changed\": false} で何も起きません。",
+     params:[["reason","任意。フォーラム状態タグの判定に使われます"]],
+     res:'{"issue": {"number": 4, "status": "closed", "...": "..."}, "changed": true}',
+     curl:curl("POST","/api/v1/guilds/"+G+"/issues/4/close",'{"reason":"解決を確認した"}'),
+     js:js("POST","/api/v1/guilds/"+G+"/issues/4/close",'{ reason: "解決を確認した" }')},
+    {m:"POST", p:"/api/v1/guilds/{guild_id}/issues/{number}/open", scope:"write", d:"open に戻す",
+     desc:"閉じた課題を開き直します。状態タグは外れます。既に open なら何も起きません。",
+     params:[["reason","任意"]],
+     res:'{"issue": {"number": 4, "status": "open", "...": "..."}, "changed": true}',
+     curl:curl("POST","/api/v1/guilds/"+G+"/issues/4/open",'{"reason":"再発した"}'),
+     js:js("POST","/api/v1/guilds/"+G+"/issues/4/open",'{ reason: "再発した" }')}
+  ];
+
+  function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;");}
+  function pathHtml(p){return esc(p).replace(/\{[^}]+\}/g,function(m){return '<span class="var">'+m+'</span>';});}
+
+  var list = document.getElementById("ep-list");
+  EPS.forEach(function(ep, i){
+    var el = document.createElement("article");
+    el.className = "ep"; el.dataset.m = ep.m;
+    el.dataset.hay = (ep.m+" "+ep.p+" "+ep.d+" "+ep.desc+" "+ep.scope).toLowerCase();
+    var params = "";
+    if (ep.params) {
+      params = "<h4>パラメータ</h4><div class='tblwrap'><table><tr><th>名前</th><th>意味</th></tr>" +
+        ep.params.map(function(r){return "<tr><td><code>"+esc(r[0])+"</code></td><td>"+esc(r[1])+"</td></tr>";}).join("") +
+        "</table></div>";
+    }
+    el.innerHTML =
+      '<button class="ep-head" type="button" aria-expanded="false">' +
+        '<span class="method m-' + ep.m.toLowerCase() + '">' + ep.m + '</span>' +
+        '<span class="ep-path">' + pathHtml(ep.p) + '</span>' +
+        '<span class="ep-scope">' + esc(ep.scope) + '</span>' +
+        '<span class="ep-desc">' + esc(ep.d) + '</span>' +
+      '</button>' +
+      '<div class="ep-body"><p>' + esc(ep.desc) + '</p>' + params +
+        '<h4>例</h4><div class="code"><div class="bar"><span class="tabs">' +
+          '<button class="tab on" type="button" data-t="curl">curl</button>' +
+          '<button class="tab" type="button" data-t="js">Node.js</button></span>' +
+          '<span class="sp"></span><button class="copybtn" type="button">コピー</button></div>' +
+          '<pre data-curl="' + esc(ep.curl).replace(/"/g,"&quot;") + '" data-js="' + esc(ep.js).replace(/"/g,"&quot;") + '">' + esc(ep.curl) + '</pre></div>' +
+        '<h4>応答</h4><div class="code"><div class="bar"><span>JSON</span><span class="sp"></span>' +
+          '<button class="copybtn" type="button">コピー</button></div><pre>' + esc(ep.res) + '</pre></div>' +
+      '</div>';
+    list.appendChild(el);
+  });
+
+  list.addEventListener("click", function(e){
+    var head = e.target.closest(".ep-head");
+    if (head) {
+      var ep = head.parentElement, open = ep.classList.toggle("open");
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+      return;
+    }
+    var tab = e.target.closest(".tab");
+    if (tab) {
+      var bar = tab.parentElement, pre = bar.closest(".code").querySelector("pre");
+      bar.querySelectorAll(".tab").forEach(function(t){t.classList.toggle("on", t===tab);});
+      pre.textContent = pre.dataset[tab.dataset.t];
+    }
+  });
+
+  var search = document.getElementById("ep-search"), count = document.getElementById("ep-count"),
+      none = document.getElementById("ep-none"), method = "ALL";
+  function applyFilter(){
+    var q = search.value.trim().toLowerCase(), shown = 0;
+    list.querySelectorAll(".ep").forEach(function(el){
+      var ok = (method==="ALL" || el.dataset.m===method) && (!q || el.dataset.hay.indexOf(q) !== -1);
+      el.classList.toggle("hidden", !ok);
+      if (ok) shown++;
+    });
+    count.textContent = shown + " / " + EPS.length + " 件";
+    none.classList.toggle("hidden", shown !== 0);
+  }
+  search.addEventListener("input", applyFilter);
+  document.querySelectorAll(".chip").forEach(function(ch){
+    ch.addEventListener("click", function(){
+      document.querySelectorAll(".chip").forEach(function(c){c.classList.toggle("on", c===ch);});
+      method = ch.dataset.m; applyFilter();
+    });
+  });
+  applyFilter();
+  document.addEventListener("keydown", function(e){
+    if (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+      e.preventDefault();
+      document.getElementById("endpoints").scrollIntoView();
+      search.focus();
+    }
+  });
+
+  document.addEventListener("click", function(e){
+    var btn = e.target.closest(".copybtn");
+    if (!btn) return;
+    var pre = btn.closest(".code").querySelector("pre");
+    var done = function(){ btn.textContent = "コピー済み"; setTimeout(function(){btn.textContent="コピー";}, 1600); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(pre.textContent).then(done, function(){});
+    } else {
+      var ta = document.createElement("textarea");
+      ta.value = pre.textContent; document.body.appendChild(ta);
+      ta.select(); try { document.execCommand("copy"); done(); } catch(_){}
+      ta.remove();
+    }
+  });
+
+  var bUrl = document.getElementById("b-url"), bGuild = document.getElementById("b-guild"),
+      bKey = document.getElementById("b-key"),
+      outList = document.getElementById("b-out-list"), outCreate = document.getElementById("b-out-create");
+  function build(){
+    var u = bUrl.value.trim().replace(/\/+$/,"") || "$ISSUEEE_API_URL";
+    var g = bGuild.value.trim() || "$GUILD_ID";
+    var auth = '  -H "Authorization: Bearer $ISSUEEE_API_KEY"';
+    outList.textContent = 'curl "' + u + '/api/v1/guilds/' + g + '/issues?status=open" \\\n' + auth;
+    outCreate.textContent = 'curl -X POST "' + u + '/api/v1/guilds/' + g + '/issues" \\\n' + auth + ' \\\n' +
+      '  -H "Content-Type: application/json" \\\n' +
+      '  -H "Idempotency-Key: <再送しても同じ値>" \\\n' +
+      '  -d \'{"text":"Wi-Fiが繋がらない","urgency":"高","tags":["バグ"]}\'';
+  }
+  [bUrl, bGuild, bKey].forEach(function(el){ el.addEventListener("input", build); });
+  build();
+
+  var tocLinks = document.querySelectorAll("aside a");
+  if (!("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if (en.isIntersecting) {
+        tocLinks.forEach(function(a){ a.classList.toggle("on", a.getAttribute("href") === "#" + en.target.id); });
+      }
+    });
+  }, {rootMargin: "-30% 0px -60% 0px"});
+  document.querySelectorAll("main section[id]").forEach(function(s){ io.observe(s); });
+})();
+</script>
+</body>
+</html>
