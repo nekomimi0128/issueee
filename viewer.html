@@ -142,6 +142,13 @@
       .tag.s-mid { color: var(--urg-mid); border-color: var(--urg-mid); }
       .tag.s-high { color: var(--urg-high); border-color: var(--urg-high); font-weight: 700; }
       .tag.s-crit { color: var(--bg); background: var(--s-crit); border-color: var(--s-crit); font-weight: 700; }
+      button.tag.user-tag { color: var(--gold); border-color: var(--gold); background: transparent; cursor: pointer; font-family: inherit; }
+      button.tag.user-tag:hover { border-color: var(--ink); }
+      button.tag.user-tag[aria-pressed="true"] { background: var(--gold); color: #343434; font-weight: 700; }
+      .issue .text mark { background: var(--gold); color: #343434; padding: 0 1px; }
+      .dup-warn { display: none; margin-top: 10px; border: 1px solid var(--urg-high); color: var(--urg-high); padding: 8px 12px; font-size: 13.5px; border-radius: 3px; }
+      .dup-warn.show { display: block; }
+      .dup-warn ul { margin: 4px 0 0; padding-left: 1.3em; }
       .add-form input[type="number"] { font: inherit; font-size: 14px; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--bg); color: var(--ink); width: 150px; }
       .issue .text { overflow-wrap: anywhere; }
       .issue.is-closed .text { color: var(--ink-2); }
@@ -254,11 +261,14 @@
           <option value="high">S帯：高</option>
           <option value="crit">S帯：致命的</option>
         </select>
+        <select id="tagFilter" aria-label="タグで絞り込む">
+          <option value="all">タグ：すべて</option>
+        </select>
         <select id="sortSel" aria-label="並び順">
           <option value="num">番号順</option>
           <option value="score">S高い順</option>
         </select>
-        <input type="search" id="searchInput" placeholder="内容を検索" aria-label="内容を検索" />
+        <input type="search" id="searchInput" placeholder="タイトル・本文・タグを検索（空白でAND）" aria-label="タイトル・本文・タグを検索" />
       </div>
 
       <div class="issue-list" id="issueList"></div>
@@ -278,9 +288,12 @@
             <option value="高">緊急性：高</option>
           </select>
           <input type="number" id="newScore" min="0" max="10" step="0.1" placeholder="Sスコア（任意）" aria-label="Sスコア" />
+          <input type="text" id="newTags" placeholder="タグ（任意、カンマ区切り）" aria-label="タグ" list="tagSuggestions" />
+          <datalist id="tagSuggestions"></datalist>
           <button class="btn primary" id="addBtn">追加</button>
         </div>
-        <p class="note">番号は末尾の連番で自動採番される。追加した行は下の「.eee テキスト」に反映される。</p>
+        <div class="dup-warn" id="dupWarn" aria-live="polite"></div>
+        <p class="note">番号は末尾の連番で自動採番される。追加した行は下の「.eee テキスト」に反映される。似た課題があるときは追加前に警告が出る。</p>
       </section>
 
       <div class="view-tabs" role="tablist" aria-label="表示切替">
@@ -297,7 +310,7 @@
 
       <section class="spec">
         <h2>.eee 形式（v0.1 ドラフト）</h2>
-        <pre class="mono">#&lt;番号&gt; [&lt;状態&gt;] 緊急性:&lt;段階&gt; S:&lt;スコア&gt; GH:&lt;GitHub番号&gt; | &lt;内容&gt;
+        <pre class="mono">#&lt;番号&gt; [&lt;状態&gt;] 緊急性:&lt;段階&gt; S:&lt;スコア&gt; GH:&lt;GitHub番号&gt; タグ:&lt;タグ1&gt;,&lt;タグ2&gt; | &lt;内容&gt;
 
 #1 [open] 緊急性:無 | Gmailで、34os.nekomimi0128.com宛がnekomimi0128.comのフィルタにも入る</pre>
         <ul>
@@ -305,6 +318,9 @@
           <li><code>番号</code> は1からの連番。<code>状態</code> は <code>open</code> / <code>closed</code></li>
           <li><code>緊急性</code> は自由な語。推奨は 無 / 低 / 高（段階は仮決定）</li>
           <li><code>S</code>（S-Score／任意）は 0.0〜10.0 の深刻度スコア。帯はスコアから決まる：0=なし、0.1〜3.9=低、4.0〜6.9=中、7.0〜8.9=高、9.0〜10.0=致命的。無くてもよい</li>
+          <li><code>タグ</code>（任意）はカンマ区切りで複数付けられる（例: <code>タグ:バグ,Wi-Fi</code>）。空白は含められない。無くてもよい。一覧ではタグで絞り込める</li>
+          <li>検索はタイトル・本文（内容）とタグと番号が対象。空白区切りでAND検索になる</li>
+          <li>起票時に似た課題があると警告が出る（重複検知）。それでも追加はできる</li>
           <li>内容中の <code>|</code> はそのまま書いてよい（区切りは最初の <code>|</code>）</li>
           <li>空行は無視。文法に一致しない行はコメント／メモとして扱う</li>
           <li>公開するのは形式とツールだけ。ボードは各自の管理下に置く（誰でも書ける公開ボードにはしない）</li>
@@ -321,16 +337,16 @@
         "use strict";
 
         var SAMPLE = "Issues\n#1 [open] 緊急性:無 | Gmailで、34os.nekomimi0128.com宛がnekomimi0128.comのフィルタにも入る\n以上\n";
-        var LINE_RE = /^#(\d+)\s+\[(open|closed)\]\s+緊急性[:：]\s*(\S+)(?:\s+S[:：]\s*(\d+(?:\.\d+)?))?(?:\s+GH[:：]\s*(\d+))?\s*\|\s?(.*)$/;
+        var LINE_RE = /^#(\d+)\s+\[(open|closed)\]\s+緊急性[:：]\s*(\S+)(?:\s+S[:：]\s*(\d+(?:\.\d+)?))?(?:\s+GH[:：]\s*(\d+))?(?:\s+タグ[:：]\s*([^\s|]+))?\s*\|\s?(.*)$/;
 
         var entries = []; // {type:'issue', num, status, urgency, text} | {type:'memo', text}
         var currentFileName = "issues.eee";
-        var filter = { status: "all", urgency: "all", query: "", score: "all", sort: "num" };
+        var filter = { status: "all", urgency: "all", query: "", score: "all", sort: "num", tag: "all" };
 
         var $ = function (id) { return document.getElementById(id); };
         var listEl = $("issueList"), memoSection = $("memoSection"), memoList = $("memoList"),
             statsEl = $("stats"), rawArea = $("rawArea"), fileNameEl = $("fileName"),
-            urgencyFilter = $("urgencyFilter"), toastEl = $("toast");
+            urgencyFilter = $("urgencyFilter"), tagFilter = $("tagFilter"), toastEl = $("toast");
 
         function parse(text) {
           var out = [];
@@ -338,7 +354,7 @@
             if (line.trim() === "") return;
             var m = line.match(LINE_RE);
             if (m) {
-              out.push({ type: "issue", num: parseInt(m[1], 10), status: m[2], urgency: m[3], score: (m[4] !== undefined ? parseFloat(m[4]) : null), gh: (m[5] !== undefined ? parseInt(m[5], 10) : null), text: m[6] });
+              out.push({ type: "issue", num: parseInt(m[1], 10), status: m[2], urgency: m[3], score: (m[4] !== undefined ? parseFloat(m[4]) : null), gh: (m[5] !== undefined ? parseInt(m[5], 10) : null), tags: parseTags(m[6]), text: m[7] });
             } else {
               out.push({ type: "memo", text: line });
             }
@@ -346,10 +362,55 @@
           return out;
         }
 
+        function parseTags(s) {
+          if (!s) return [];
+          var seen = {}, out = [];
+          String(s).split(/[,、]/).forEach(function (t) {
+            t = t.trim().replace(/\s+/g, "-").replace(/\|/g, "");
+            if (t && !seen[t]) { seen[t] = true; out.push(t); }
+          });
+          return out;
+        }
+
+        function normalizeText(s) {
+          return String(s).toLowerCase().replace(/[\s、。・,.!?！？「」『』()（）\[\]{}:：;；\-_=+\/\\|~〜…]+/g, "");
+        }
+
+        function bigrams(s) {
+          var set = {};
+          for (var i = 0; i + 1 < s.length; i++) set[s.slice(i, i + 2)] = true;
+          return set;
+        }
+
+        // 類似度 0〜1。文字2グラムのDice係数。片方が他方を含む場合は底上げする。
+        function similarity(a, b) {
+          var na = normalizeText(a), nb = normalizeText(b);
+          if (!na || !nb) return 0;
+          if (na === nb) return 1;
+          var ba = bigrams(na), bb = bigrams(nb), ka = Object.keys(ba), kb = Object.keys(bb);
+          if (ka.length === 0 || kb.length === 0) return 0;
+          var hit = 0;
+          ka.forEach(function (g) { if (bb[g]) hit++; });
+          var dice = 2 * hit / (ka.length + kb.length);
+          if (na.indexOf(nb) >= 0 || nb.indexOf(na) >= 0) {
+            dice = Math.max(dice, Math.min(na.length, nb.length) / Math.max(na.length, nb.length));
+          }
+          return dice;
+        }
+
+        // 重複検知: 似た課題を類似度の高い順に最大3件返す。
+        function findDuplicates(text) {
+          return issues().map(function (i) {
+            return { issue: i, score: similarity(text, i.text) };
+          }).filter(function (d) { return d.score >= 0.45; })
+            .sort(function (a, b) { return b.score - a.score; })
+            .slice(0, 3);
+        }
+
         function serialize() {
           var lines = entries.map(function (e) {
             if (e.type === "issue") {
-              return "#" + e.num + " [" + e.status + "] 緊急性:" + e.urgency + (e.score != null ? " S:" + e.score.toFixed(1) : "") + (e.gh != null ? " GH:" + e.gh : "") + " | " + e.text;
+              return "#" + e.num + " [" + e.status + "] 緊急性:" + e.urgency + (e.score != null ? " S:" + e.score.toFixed(1) : "") + (e.gh != null ? " GH:" + e.gh : "") + (e.tags && e.tags.length ? " タグ:" + e.tags.join(",") : "") + " | " + e.text;
             }
             return e.text;
           });
@@ -398,7 +459,29 @@
           urgencyFilter.value = (cur === "all" || seen.indexOf(cur) >= 0) ? cur : "all";
           filter.urgency = urgencyFilter.value;
 
-          var q = filter.query.trim().toLowerCase();
+          // tag filter options + add-form suggestions from data
+          var seenTags = [];
+          all.forEach(function (i) {
+            (i.tags || []).forEach(function (t) { if (seenTags.indexOf(t) < 0) seenTags.push(t); });
+          });
+          seenTags.sort();
+          var curTag = tagFilter.value;
+          tagFilter.innerHTML = "";
+          var optTagAll = document.createElement("option");
+          optTagAll.value = "all"; optTagAll.textContent = "タグ：すべて";
+          tagFilter.appendChild(optTagAll);
+          var dl = $("tagSuggestions");
+          if (dl) dl.innerHTML = "";
+          seenTags.forEach(function (t) {
+            var o = document.createElement("option");
+            o.value = t; o.textContent = "タグ：" + t;
+            tagFilter.appendChild(o);
+            if (dl) { var d = document.createElement("option"); d.value = t; dl.appendChild(d); }
+          });
+          tagFilter.value = (curTag === "all" || seenTags.indexOf(curTag) >= 0) ? curTag : "all";
+          filter.tag = tagFilter.value;
+
+          var terms = filter.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
           var visible = all.filter(function (i) {
             if (filter.status !== "all" && i.status !== filter.status) return false;
             if (filter.urgency !== "all" && i.urgency !== filter.urgency) return false;
@@ -406,9 +489,18 @@
               var bk = i.score == null ? "none" : sBand(i.score).k;
               if (bk !== filter.score) return false;
             }
-            if (q && i.text.toLowerCase().indexOf(q) < 0) return false;
+            if (filter.tag !== "all" && (i.tags || []).indexOf(filter.tag) < 0) return false;
+            if (terms.length) {
+              var hay = (i.text + " " + (i.tags || []).join(" ") + " #" + i.num).toLowerCase();
+              for (var ti = 0; ti < terms.length; ti++) {
+                if (hay.indexOf(terms[ti]) < 0) return false;
+              }
+            }
             return true;
           });
+          if (visible.length !== all.length) {
+            statsEl.append(" ／ 表示 " + visible.length + " 件");
+          }
           if (filter.sort === "score") {
             visible.sort(function (a, b) {
               var d = (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score);
@@ -455,9 +547,39 @@
               gh.textContent = "GH:#" + i.gh;
               tags.appendChild(gh);
             }
+            (i.tags || []).forEach(function (t) {
+              var chip = document.createElement("button");
+              chip.type = "button";
+              chip.className = "tag user-tag";
+              chip.textContent = "#" + t;
+              chip.setAttribute("aria-pressed", filter.tag === t ? "true" : "false");
+              chip.setAttribute("aria-label", "タグ「" + t + "」で絞り込む");
+              chip.addEventListener("click", function () {
+                filter.tag = filter.tag === t ? "all" : t;
+                tagFilter.value = filter.tag;
+                render();
+              });
+              tags.appendChild(chip);
+            });
             var text = document.createElement("div");
             text.className = "text";
-            text.textContent = i.text;
+            if (terms.length) {
+              var esc = terms.map(function (t) { return t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); });
+              var re = new RegExp("(" + esc.join("|") + ")", "gi");
+              var last = 0, mm;
+              while ((mm = re.exec(i.text)) !== null) {
+                if (mm.index > last) text.appendChild(document.createTextNode(i.text.slice(last, mm.index)));
+                var mk = document.createElement("mark");
+                mk.textContent = mm[0];
+                text.appendChild(mk);
+                last = mm.index + mm[0].length;
+                if (mm[0].length === 0) re.lastIndex++;
+              }
+              if (last < i.text.length) text.appendChild(document.createTextNode(i.text.slice(last)));
+              if (!text.firstChild) text.textContent = i.text;
+            } else {
+              text.textContent = i.text;
+            }
             body.append(tags, text);
 
             var btn = document.createElement("button");
@@ -574,32 +696,65 @@
           render();
         });
         urgencyFilter.addEventListener("change", function () { filter.urgency = this.value; render(); });
+        tagFilter.addEventListener("change", function () { filter.tag = this.value; render(); });
         $("scoreFilter").addEventListener("change", function () { filter.score = this.value; render(); });
         $("sortSel").addEventListener("change", function () { filter.sort = this.value; render(); });
         $("searchInput").addEventListener("input", function () { filter.query = this.value; render(); });
 
         // add
+        var dupConfirmedFor = null;
+        function clearDupWarn() {
+          dupConfirmedFor = null;
+          var w = $("dupWarn");
+          w.classList.remove("show");
+          w.innerHTML = "";
+          $("addBtn").textContent = "追加";
+        }
         function addIssue() {
           var input = $("newText");
           var text = input.value.trim();
           if (!text) { toast("内容が空"); input.focus(); return; }
-          var max = 0;
-          issues().forEach(function (i) { if (i.num > max) max = i.num; });
           var sv = $("newScore").value.trim();
           var score = null;
           if (sv !== "") {
             score = Math.round(parseFloat(sv) * 10) / 10;
             if (isNaN(score) || score < 0 || score > 10) { toast("Sスコアは0〜10で"); return; }
           }
-          entries.push({ type: "issue", num: max + 1, status: "open", urgency: $("newUrgency").value, score: score, text: text });
+          // 重複検知: 似た課題があれば警告を出し、もう一度押したら追加する
+          if (dupConfirmedFor !== text) {
+            var dups = findDuplicates(text);
+            if (dups.length) {
+              dupConfirmedFor = text;
+              var w = $("dupWarn");
+              w.innerHTML = "";
+              w.appendChild(document.createTextNode("似た課題がすでにあるかもしれない。重複でなければ、もう一度「それでも追加」を押す。"));
+              var ul = document.createElement("ul");
+              dups.forEach(function (d) {
+                var li = document.createElement("li");
+                li.textContent = "#" + d.issue.num + " [" + d.issue.status + "] " + d.issue.text +
+                  "（類似度 " + Math.round(d.score * 100) + "%）";
+                ul.appendChild(li);
+              });
+              w.appendChild(ul);
+              w.classList.add("show");
+              $("addBtn").textContent = "それでも追加";
+              return;
+            }
+          }
+          var max = 0;
+          issues().forEach(function (i) { if (i.num > max) max = i.num; });
+          entries.push({ type: "issue", num: max + 1, status: "open", urgency: $("newUrgency").value, score: score, tags: parseTags($("newTags").value), text: text });
           input.value = "";
           $("newScore").value = "";
+          $("newTags").value = "";
+          clearDupWarn();
           syncRaw();
           render();
           toast("#" + (max + 1) + " を追加した");
         }
         $("addBtn").addEventListener("click", addIssue);
         $("newText").addEventListener("keydown", function (e) { if (e.key === "Enter") addIssue(); });
+        $("newText").addEventListener("input", clearDupWarn);
 
         // tabs / raw
         var rawView = $("rawView"), tabBoard = $("tabBoard"), tabRaw = $("tabRaw");

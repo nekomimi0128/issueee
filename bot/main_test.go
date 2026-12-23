@@ -29,11 +29,11 @@ func TestParseRoundTrip(t *testing.T) {
 
 func TestAddIssueSeedsAndNumbers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "issues.eee")
-	n, err := addIssue(path, "最初の課題", "低", nil)
+	n, _, err := addIssue(path, "最初の課題", "低", nil, nil)
 	if err != nil || n != 1 {
 		t.Fatalf("add #1: n=%d err=%v", n, err)
 	}
-	n, err = addIssue(path, "次の課題", "低", nil)
+	n, _, err = addIssue(path, "次の課題", "低", nil, nil)
 	if err != nil || n != 2 {
 		t.Fatalf("add #2: n=%d err=%v", n, err)
 	}
@@ -47,7 +47,7 @@ func TestAddIssueSeedsAndNumbers(t *testing.T) {
 func TestAddIssueWithUrgencyAndScore(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "issues.eee")
 	score := 7.5
-	n, err := addIssue(path, "重大なバグ", "高", &score)
+	n, _, err := addIssue(path, "重大なバグ", "高", &score, nil)
 	if err != nil || n != 1 {
 		t.Fatalf("add: n=%d err=%v", n, err)
 	}
@@ -60,7 +60,7 @@ func TestAddIssueWithUrgencyAndScore(t *testing.T) {
 
 func TestSetStatus(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "issues.eee")
-	if _, err := addIssue(path, "a", "低", nil); err != nil {
+	if _, _, err := addIssue(path, "a", "低", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	found, err := setStatus(path, 1, "closed")
@@ -88,7 +88,7 @@ func TestSetStatus(t *testing.T) {
 
 func TestSetScore(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "issues.eee")
-	if _, err := addIssue(path, "a", "低", nil); err != nil {
+	if _, _, err := addIssue(path, "a", "低", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	v := 9.3
@@ -347,7 +347,7 @@ func TestExtractNotations(t *testing.T) {
 		{"S:7.5", "S:7.5", "低", false, nil}, // 抜くと本文が消える場合は丸ごと残す
 	}
 	for _, c := range cases {
-		text, urg, urgSet, score := extractNotations(c.in)
+		text, urg, urgSet, score, _ := extractNotations(c.in)
 		if text != c.wantText || urg != c.wantUrg || urgSet != c.wantUrgSet {
 			t.Errorf("extractNotations(%q) = (%q, %q, %v), want (%q, %q, %v)",
 				c.in, text, urg, urgSet, c.wantText, c.wantUrg, c.wantUrgSet)
@@ -359,16 +359,16 @@ func TestExtractNotations(t *testing.T) {
 }
 
 func TestReplyFormatting(t *testing.T) {
-	if got := formatAdded(3, "低", false, nil); got != "#3 として起票しました" {
+	if got := formatAdded(3, "低", false, nil, nil); got != "#3 として起票しました" {
 		t.Fatalf("formatAdded plain: %q", got)
 	}
-	if got := formatAdded(3, "高", true, float64p(7.5)); got != "#3 として起票しました（緊急性:高 S:7.5）" {
+	if got := formatAdded(3, "高", true, float64p(7.5), nil); got != "#3 として起票しました（緊急性:高 S:7.5）" {
 		t.Fatalf("formatAdded both: %q", got)
 	}
-	if got := formatAdded(3, "低", false, float64p(7.5)); got != "#3 として起票しました（S:7.5）" {
+	if got := formatAdded(3, "低", false, float64p(7.5), nil); got != "#3 として起票しました（S:7.5）" {
 		t.Fatalf("formatAdded score only: %q", got)
 	}
-	if got := formatAdded(3, "無", true, nil); got != "#3 として起票しました（緊急性:無）" {
+	if got := formatAdded(3, "無", true, nil, nil); got != "#3 として起票しました（緊急性:無）" {
 		t.Fatalf("formatAdded urgency only: %q", got)
 	}
 	if got := formatScoreChanged(3, float64p(7.5), true); got != "#3 のS-Scoreを7.5にしました" {
@@ -661,5 +661,64 @@ func TestPresenceActivity(t *testing.T) {
 	}
 	if a.Assets.LargeImageID != "logo" || a.Assets.LargeText != "IssuEEE" {
 		t.Fatalf("assets mismatch: %+v", a.Assets)
+	}
+}
+
+func TestTagsRoundTripAndSearch(t *testing.T) {
+	src := "Issues\n#1 [open] 緊急性:無 | 旧形式の課題\n#2 [open] 緊急性:高 S:7.5 GH:42 タグ:バグ,Wi-Fi | Wi-Fiが繋がらない\n#3 [closed] 緊急性:低 タグ:メモ | 音が出ない\n以上\n"
+	entries := parse(src)
+	if got := serialize(entries); got != src {
+		t.Fatalf("round trip mismatch:\n got: %q\nwant: %q", got, src)
+	}
+	if len(entries[2].tags) != 2 || entries[2].tags[0] != "バグ" || entries[2].tags[1] != "Wi-Fi" {
+		t.Fatalf("tags not parsed: %+v", entries[2])
+	}
+	// 検索: 本文・タグ・番号、AND
+	if !matchQuery(entries[2], "wi-fi バグ") || !matchQuery(entries[2], "#2") {
+		t.Fatal("matchQuery should hit text/tags/number")
+	}
+	if matchQuery(entries[2], "wi-fi 音") {
+		t.Fatal("matchQuery AND should miss")
+	}
+	path := filepath.Join(t.TempDir(), "issues.eee")
+	if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := searchIssues(path, "", "メモ")
+	if err != nil || len(hits) != 1 || hits[0].num != 3 {
+		t.Fatalf("tag search: hits=%+v err=%v", hits, err)
+	}
+	hits, err = searchIssues(path, "繋がらない", "")
+	if err != nil || len(hits) != 1 || hits[0].num != 2 {
+		t.Fatalf("text search: hits=%+v err=%v", hits, err)
+	}
+}
+
+func TestDuplicateDetection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "issues.eee")
+	if _, dups, err := addIssue(path, "Wi-Fiが繋がらない", "高", nil, []string{"バグ"}); err != nil || len(dups) != 0 {
+		t.Fatalf("first add: dups=%v err=%v", dups, err)
+	}
+	_, dups, err := addIssue(path, "Wi-Fiが繋がらない！", "低", nil, nil)
+	if err != nil || len(dups) != 1 || dups[0].entry.num != 1 || dups[0].score < 0.9 {
+		t.Fatalf("similar add should warn: dups=%+v err=%v", dups, err)
+	}
+	if w := formatDupWarning(dups); !strings.Contains(w, "重複検知") || !strings.Contains(w, "#1") {
+		t.Fatalf("warning text: %q", w)
+	}
+	_, dups, err = addIssue(path, "画面が真っ暗になる", "低", nil, nil)
+	if err != nil || len(dups) != 0 {
+		t.Fatalf("unrelated add should not warn: dups=%+v err=%v", dups, err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), "タグ:バグ | Wi-Fiが繋がらない") {
+		t.Fatalf("tags not written: %q", string(b))
+	}
+}
+
+func TestExtractTagsNotation(t *testing.T) {
+	text, _, _, _, tags := extractNotations("音が出ない タグ:バグ,音声")
+	if text != "音が出ない" || len(tags) != 2 || tags[0] != "バグ" || tags[1] != "音声" {
+		t.Fatalf("extract tags: text=%q tags=%v", text, tags)
 	}
 }

@@ -38,10 +38,10 @@ func TestGHFieldRoundTrip(t *testing.T) {
 // setGH writes the number back into the board line.
 func TestSetGH(t *testing.T) {
 	board := filepath.Join(t.TempDir(), "issues.eee")
-	if _, err := addIssue(board, "a", "低", nil); err != nil {
+	if _, _, err := addIssue(board, "a", "低", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := addIssue(board, "b", "低", nil); err != nil {
+	if _, _, err := addIssue(board, "b", "低", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	found, err := setGH(board, 2, 99)

@@ -151,7 +151,7 @@ func applyGitHubState(s *discordgo.Session, guildID string, st guildSettings, e 
 // discussion thread on the announcement.
 func importGitHubIssue(s *discordgo.Session, guildID string, st guildSettings, it ghIssueItem) {
 	title := flatten(it.Title)
-	num, err := fileIssue(st.BoardPath, title, "低", nil)
+	num, _, err := fileIssue(st.BoardPath, title, "低", nil, nil)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "GitHub課題の取り込みに失敗 (GH #%d): %v\n", it.Number, err)
 		return

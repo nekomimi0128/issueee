@@ -58,7 +58,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-var lineRe = regexp.MustCompile(`^#(\d+)\s+\[(open|closed)\]\s+緊急性[:：]\s*(\S+)(?:\s+S[:：]\s*(\d+(?:\.\d+)?))?(?:\s+GH[:：]\s*(\d+))?\s*\|\s?(.*)$`)
+var lineRe = regexp.MustCompile(`^#(\d+)\s+\[(open|closed)\]\s+緊急性[:：]\s*(\S+)(?:\s+S[:：]\s*(\d+(?:\.\d+)?))?(?:\s+GH[:：]\s*(\d+))?(?:\s+タグ[:：]\s*([^\s|]+))?\s*\|\s?(.*)$`)
 
 type entry struct {
 	isIssue bool
@@ -66,8 +66,9 @@ type entry struct {
 	status  string
 	urgency string
 	score   *float64
-	gh      int    // GitHub issue number this issue is forwarded to (0 = none)
-	text    string // issue text, or the raw memo line
+	gh      int      // GitHub issue number this issue is forwarded to (0 = none)
+	tags    []string // optional tags (タグ:a,b)
+	text    string   // issue text, or the raw memo line
 }
 
 func parse(text string) []entry {
@@ -78,7 +79,7 @@ func parse(text string) []entry {
 		}
 		if m := lineRe.FindStringSubmatch(line); m != nil {
 			n, _ := strconv.Atoi(m[1])
-			e := entry{isIssue: true, num: n, status: m[2], urgency: m[3], text: m[6]}
+			e := entry{isIssue: true, num: n, status: m[2], urgency: m[3], tags: parseTags(m[6]), text: m[7]}
 			if m[4] != "" {
 				if f, err := strconv.ParseFloat(m[4], 64); err == nil {
 					e.score = &f
@@ -97,6 +98,25 @@ func parse(text string) []entry {
 	return out
 }
 
+// parseTags splits a タグ: value (comma separated) into clean tags:
+// trimmed, spaces turned into "-", "|" dropped, duplicates removed.
+func parseTags(s string) []string {
+	if s == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '、' }) {
+		t = strings.ReplaceAll(strings.TrimSpace(t), " ", "-")
+		t = strings.ReplaceAll(t, "|", "")
+		if t != "" && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 func serialize(entries []entry) string {
 	var lines []string
 	for _, e := range entries {
@@ -107,6 +127,9 @@ func serialize(entries []entry) string {
 			}
 			if e.gh > 0 {
 				s += fmt.Sprintf(" GH:%d", e.gh)
+			}
+			if len(e.tags) > 0 {
+				s += " タグ:" + strings.Join(e.tags, ",")
 			}
 			s += " | " + e.text
 			lines = append(lines, s)
@@ -202,15 +225,121 @@ func findIssue(entries []entry, num int) int {
 	return -1
 }
 
-// addIssue appends a new open issue with the given urgency and
-// optional score, and returns its number. The new line goes right
-// after the last existing issue so trailing memo lines (e.g. 以上)
-// stay at the end, matching the CLI.
-func addIssue(path, text, urgency string, score *float64) (int, error) {
+// similarIssue is one duplicate-detection hit.
+type similarIssue struct {
+	entry entry
+	score float64 // 0..1
+}
+
+// normalizeForCompare lowercases and strips spaces/punctuation so
+// near-identical texts compare equal-ish.
+func normalizeForCompare(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		switch r {
+		case ' ', '\t', '　', '、', '。', '・', ',', '.', '!', '?', '！', '？',
+			'「', '」', '『', '』', '(', ')', '（', '）', '[', ']', '{', '}',
+			':', '：', ';', '；', '-', '_', '=', '+', '/', '\\', '|', '~', '〜', '…':
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// similarity is the character-bigram Dice coefficient of two
+// texts, boosted when one contains the other. 0..1.
+func similarity(a, b string) float64 {
+	na, nb := normalizeForCompare(a), normalizeForCompare(b)
+	if na == "" || nb == "" {
+		return 0
+	}
+	if na == nb {
+		return 1
+	}
+	bigrams := func(s string) map[string]bool {
+		r := []rune(s)
+		set := make(map[string]bool, len(r))
+		for i := 0; i+1 < len(r); i++ {
+			set[string(r[i:i+2])] = true
+		}
+		return set
+	}
+	ba, bb := bigrams(na), bigrams(nb)
+	if len(ba) == 0 || len(bb) == 0 {
+		return 0
+	}
+	hit := 0
+	for g := range ba {
+		if bb[g] {
+			hit++
+		}
+	}
+	dice := 2 * float64(hit) / float64(len(ba)+len(bb))
+	if strings.Contains(na, nb) || strings.Contains(nb, na) {
+		la, lb := len([]rune(na)), len([]rune(nb))
+		short, long := la, lb
+		if lb < la {
+			short, long = lb, la
+		}
+		if ratio := float64(short) / float64(long); ratio > dice {
+			dice = ratio
+		}
+	}
+	return dice
+}
+
+// findSimilar returns up to 3 existing issues whose text is similar
+// to the given one (duplicate detection), best first.
+func findSimilar(entries []entry, text string) []similarIssue {
+	var out []similarIssue
+	for _, e := range entries {
+		if !e.isIssue {
+			continue
+		}
+		if sc := similarity(text, e.text); sc >= 0.45 {
+			out = append(out, similarIssue{entry: e, score: sc})
+		}
+	}
+	for i := 0; i < len(out); i++ {
+		for j := i + 1; j < len(out); j++ {
+			if out[j].score > out[i].score {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	if len(out) > 3 {
+		out = out[:3]
+	}
+	return out
+}
+
+// formatDupWarning renders the duplicate warning appended to a
+// filing confirmation ("" when there is nothing similar). The issue
+// is still filed; this only warns.
+func formatDupWarning(dups []similarIssue) string {
+	if len(dups) == 0 {
+		return ""
+	}
+	var lines []string
+	for _, d := range dups {
+		lines = append(lines, fmt.Sprintf("・#%d [%s] %s（類似度%d%%）",
+			d.entry.num, d.entry.status, d.entry.text, int(d.score*100+0.5)))
+	}
+	return "\n⚠ 似た課題がすでにあるかもしれません（重複検知）:\n" + strings.Join(lines, "\n")
+}
+
+// addIssue appends a new open issue with the given urgency, optional
+// score and tags, and returns its number plus any similar existing
+// issues (duplicate detection; the issue is filed regardless). The
+// new line goes right after the last existing issue so trailing
+// memo lines (e.g. 以上) stay at the end, matching the CLI.
+func addIssue(path, text, urgency string, score *float64, tags []string) (int, []similarIssue, error) {
 	entries, err := loadOrSeed(path)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
+	dups := findSimilar(entries, text)
 	max := 0
 	lastIssue := -1
 	for i, e := range entries {
@@ -221,7 +350,7 @@ func addIssue(path, text, urgency string, score *float64) (int, error) {
 			lastIssue = i
 		}
 	}
-	ne := entry{isIssue: true, num: max + 1, status: "open", urgency: urgency, score: score, text: text}
+	ne := entry{isIssue: true, num: max + 1, status: "open", urgency: urgency, score: score, tags: tags, text: text}
 	at := len(entries)
 	if lastIssue >= 0 {
 		at = lastIssue + 1
@@ -232,9 +361,9 @@ func addIssue(path, text, urgency string, score *float64) (int, error) {
 	copy(entries[at+1:], entries[at:])
 	entries[at] = ne
 	if err := save(path, entries); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return ne.num, nil
+	return ne.num, dups, nil
 }
 
 // setStatus flips one issue's status. found=false means no such number.
@@ -280,6 +409,50 @@ func openIssues(path string) ([]entry, error) {
 	var out []entry
 	for _, e := range entries {
 		if e.isIssue && e.status == "open" {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// matchQuery reports whether an issue matches every whitespace-
+// separated term of query, searching title/body text, tags and the
+// issue number. An empty query matches everything.
+func matchQuery(e entry, query string) bool {
+	hay := strings.ToLower(e.text + " " + strings.Join(e.tags, " ") + " #" + strconv.Itoa(e.num))
+	for _, term := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(hay, term) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasTag(e entry, tag string) bool {
+	for _, t := range e.tags {
+		if t == tag {
+			return true
+		}
+	}
+	return false
+}
+
+// searchIssues returns issues of any status matching query (text,
+// tags, number; AND terms) and, when given, the tag.
+func searchIssues(path, query, tag string) ([]entry, error) {
+	entries, err := loadOrEmpty(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []entry
+	for _, e := range entries {
+		if !e.isIssue {
+			continue
+		}
+		if tag != "" && !hasTag(e, tag) {
+			continue
+		}
+		if matchQuery(e, query) {
 			out = append(out, e)
 		}
 	}
@@ -604,7 +777,16 @@ func formatListLine(e entry) string {
 	if e.gh > 0 {
 		s += fmt.Sprintf(" GH:%d", e.gh)
 	}
+	if len(e.tags) > 0 {
+		s += " タグ:" + strings.Join(e.tags, ",")
+	}
 	return s + " | " + e.text
+}
+
+// formatSearchLine is formatListLine with the status shown, for
+// search results that mix open and closed.
+func formatSearchLine(e entry) string {
+	return fmt.Sprintf("#%d [%s] ", e.num, e.status) + strings.TrimPrefix(formatListLine(e), fmt.Sprintf("#%d ", e.num))
 }
 
 // flatten collapses multi-line text onto one line (1 line per issue).
@@ -615,6 +797,7 @@ func flatten(text string) string {
 var (
 	scoreNotationRe   = regexp.MustCompile(`S[:：]\s*(\d+(?:\.\d+)?)`)
 	urgencyNotationRe = regexp.MustCompile(`緊急性[:：]\s*(無|低|高)`)
+	tagsNotationRe    = regexp.MustCompile(`タグ[:：]\s*([^\s]+)`)
 )
 
 // findScoreNotation returns the submatch indices of the first
@@ -645,7 +828,7 @@ func removeSpan(s string, start, end int) string {
 // urgencySet reports whether an urgency notation was present; the
 // returned urgency defaults to 低. If removal would leave the text
 // empty, the original text is returned with nothing extracted.
-func extractNotations(text string) (clean string, urgency string, urgencySet bool, score *float64) {
+func extractNotations(text string) (clean string, urgency string, urgencySet bool, score *float64, tags []string) {
 	urgency = "低"
 	out := text
 	if loc := findScoreNotation(out); loc != nil {
@@ -660,16 +843,20 @@ func extractNotations(text string) (clean string, urgency string, urgencySet boo
 		urgencySet = true
 		out = removeSpan(out, loc[0], loc[1])
 	}
-	if strings.TrimSpace(out) == "" {
-		return text, "低", false, nil
+	if loc := tagsNotationRe.FindStringSubmatchIndex(out); loc != nil {
+		tags = parseTags(strings.TrimRight(out[loc[2]:loc[3]], "。、"))
+		out = removeSpan(out, loc[0], loc[1])
 	}
-	return out, urgency, urgencySet, score
+	if strings.TrimSpace(out) == "" {
+		return text, "低", false, nil, nil
+	}
+	return out, urgency, urgencySet, score, tags
 }
 
 // formatAdded renders the filing confirmation. The parenthetical
 // lists what was set: the urgency only when it was explicitly
 // specified (option or notation), and S whenever a score was set.
-func formatAdded(num int, urgency string, urgencySet bool, score *float64) string {
+func formatAdded(num int, urgency string, urgencySet bool, score *float64, tags []string) string {
 	s := fmt.Sprintf("#%d として起票しました", num)
 	var parts []string
 	if urgencySet {
@@ -677,6 +864,9 @@ func formatAdded(num int, urgency string, urgencySet bool, score *float64) strin
 	}
 	if score != nil {
 		parts = append(parts, fmt.Sprintf("S:%.1f", *score))
+	}
+	if len(tags) > 0 {
+		parts = append(parts, "タグ:"+strings.Join(tags, ","))
 	}
 	if len(parts) > 0 {
 		s += "（" + strings.Join(parts, " ") + "）"
@@ -716,6 +906,18 @@ func formatList(issues []entry) []string {
 	return chunkLines(lines)
 }
 
+// formatSearch renders search results (status shown), chunked.
+func formatSearch(issues []entry) []string {
+	if len(issues) == 0 {
+		return []string{"条件に合う課題はありません"}
+	}
+	lines := make([]string, 0, len(issues))
+	for _, e := range issues {
+		lines = append(lines, formatSearchLine(e))
+	}
+	return chunkLines(lines)
+}
+
 // chunkLines joins lines with \n, splitting into chunks of at most
 // 1900 runes so each fits in one Discord message.
 func chunkLines(lines []string) []string {
@@ -742,13 +944,14 @@ const helpText = "**IssuEEE**（イシュースリーイー）— 問題を共�
 	"本体はプレーンテキストの .eee ファイル1つ。1行1件で残ります。\n" +
 	"\n" +
 	"**起票する**\n" +
-	"・監視チャンネルに普通にメッセージを書く → そのまま起票。本文に「S:7.5」「緊急性:高」と書くと、その指定で起票されます\n" +
-	"・`/add content:<テキスト> [score:<0.0〜10.0>] [urgency:<無/低/高>]` → 課題として起票（省略時は緊急性:低・スコアなし）\n" +
+	"・監視チャンネルに普通にメッセージを書く → そのまま起票。本文に「S:7.5」「緊急性:高」「タグ:バグ,Wi-Fi」と書くと、その指定で起票されます\n" +
+	"・`/add content:<テキスト> [score:<0.0〜10.0>] [urgency:<無/低/高>] [tags:<タグ1,タグ2>]` → 課題として起票（省略時は緊急性:低・スコアなし）。似た課題があると警告が出ます\n" +
 	"・どのチャンネルのメッセージでも、右クリック → アプリ →「IssuEEEで起票」で起票できます\n" +
 	"・起票すると、そのメッセージに議論用スレッドが自動で開きます（closeでアーカイブ）\n" +
 	"\n" +
 	"**見る・片付ける**\n" +
-	"・`/list` → openな課題の一覧\n" +
+	"・`/list [tag:<タグ>] [query:<検索語>]` → openな課題の一覧（タグ・検索語で絞り込み可）\n" +
+	"・`/search query:<検索語> [tag:<タグ>]` → タイトル・本文・タグ・番号を検索（open/closed両方、空白区切りでAND）\n" +
 	"・`/close number:<番号>` → closedにする（元のメッセージに✅が付く）。番号は 1,2,3 のようにカンマ区切りで複数指定可\n" +
 	"・`/open number:<番号>` → openに戻す（✅も外れる）。複数指定も可\n" +
 	"・`/score number:<番号> score:<値>` → S-Scoreを設定（-1で外す）\n" +
@@ -833,11 +1036,49 @@ var commands = []*discordgo.ApplicationCommand{
 					{Name: "高", Value: "高"},
 				},
 			},
+			{
+				Type:        discordgo.ApplicationCommandOptionString,
+				Name:        "tags",
+				Description: "タグ（カンマ区切りで複数可: バグ,Wi-Fi）",
+				Required:    false,
+			},
 		},
 	},
 	{
 		Name:        "list",
 		Description: "openな課題の一覧を表示します",
+		Options: []*discordgo.ApplicationCommandOption{
+			{
+				Type:        discordgo.ApplicationCommandOptionString,
+				Name:        "tag",
+				Description: "このタグの課題だけ表示",
+				Required:    false,
+			},
+			{
+				Type:        discordgo.ApplicationCommandOptionString,
+				Name:        "query",
+				Description: "検索語（タイトル・本文・タグ・番号、空白区切りでAND）",
+				Required:    false,
+			},
+		},
+	},
+	{
+		Name:        "search",
+		Description: "課題を検索します（open/closed両方）",
+		Options: []*discordgo.ApplicationCommandOption{
+			{
+				Type:        discordgo.ApplicationCommandOptionString,
+				Name:        "query",
+				Description: "検索語（タイトル・本文・タグ・番号、空白区切りでAND）",
+				Required:    true,
+			},
+			{
+				Type:        discordgo.ApplicationCommandOptionString,
+				Name:        "tag",
+				Description: "このタグの課題だけ表示",
+				Required:    false,
+			},
+		},
 	},
 	{
 		Name:        "close",
@@ -978,10 +1219,17 @@ func unwatchGuild(guildID string) (bool, error) {
 
 // fileIssue files a new issue into a board with the mutex held.
 // Text is flattened to one line by the caller.
-func fileIssue(board, text, urgency string, score *float64) (int, error) {
+func fileIssue(board, text, urgency string, score *float64, tags []string) (int, []similarIssue, error) {
 	mu.Lock()
 	defer mu.Unlock()
-	return addIssue(board, text, urgency, score)
+	return addIssue(board, text, urgency, score, tags)
+}
+
+// searchBoard searches a board with the mutex held.
+func searchBoard(board, query, tag string) ([]entry, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	return searchIssues(board, query, tag)
 }
 
 func changeStatus(board string, num int, status string) (bool, error) {
@@ -1176,8 +1424,8 @@ func onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 
 	// 通常メッセージ → 起票（改行は空白に潰して1行に収める）。
 	// 本文中の S:<値> / 緊急性:<段階> の指定があれば拾って本文から除く。
-	text, urgency, urgencySet, score := extractNotations(flatten(content))
-	num, err := fileIssue(st.BoardPath, text, urgency, score)
+	text, urgency, urgencySet, score, tags := extractNotations(flatten(content))
+	num, dups, err := fileIssue(st.BoardPath, text, urgency, score, tags)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "起票に失敗: %v\n", err)
 		reply(s, m, "起票に失敗しました")
@@ -1185,8 +1433,8 @@ func onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 	}
 	recordMessage(st.BoardPath, num, m.ChannelID, m.ID)
 	startIssueThread(s, st.BoardPath, m.ChannelID, m.ID, num, text)
-	msg := formatAdded(num, urgency, urgencySet, score)
-	if ghNum := forwardCreate(m.GuildID, st.BoardPath, entry{isIssue: true, num: num, urgency: urgency, score: score, text: text}); ghNum > 0 {
+	msg := formatAdded(num, urgency, urgencySet, score, tags) + formatDupWarning(dups)
+	if ghNum := forwardCreate(m.GuildID, st.BoardPath, entry{isIssue: true, num: num, urgency: urgency, score: score, tags: tags, text: text}); ghNum > 0 {
 		if repoRef, ok := ghRepoFor(m.GuildID); ok {
 			msg += fmt.Sprintf("（GitHub %s#%d にも転送しました）", repoRef, ghNum)
 		}
@@ -1477,8 +1725,8 @@ func handleFileMessage(s *discordgo.Session, i *discordgo.InteractionCreate, st 
 		respond(s, i, "本文のないメッセージは起票できません", true)
 		return
 	}
-	text, urgency, urgencySet, score := extractNotations(flatten(content))
-	num, err := fileIssue(st.BoardPath, text, urgency, score)
+	text, urgency, urgencySet, score, tags := extractNotations(flatten(content))
+	num, dups, err := fileIssue(st.BoardPath, text, urgency, score, tags)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "起票に失敗: %v\n", err)
 		respond(s, i, "起票に失敗しました", true)
@@ -1486,8 +1734,8 @@ func handleFileMessage(s *discordgo.Session, i *discordgo.InteractionCreate, st 
 	}
 	recordMessage(st.BoardPath, num, msg.ChannelID, msg.ID)
 	startIssueThread(s, st.BoardPath, msg.ChannelID, msg.ID, num, text)
-	out := formatAdded(num, urgency, urgencySet, score)
-	if ghNum := forwardCreate(i.GuildID, st.BoardPath, entry{isIssue: true, num: num, urgency: urgency, score: score, text: text}); ghNum > 0 {
+	out := formatAdded(num, urgency, urgencySet, score, tags) + formatDupWarning(dups)
+	if ghNum := forwardCreate(i.GuildID, st.BoardPath, entry{isIssue: true, num: num, urgency: urgency, score: score, tags: tags, text: text}); ghNum > 0 {
 		if repoRef, ok := ghRepoFor(i.GuildID); ok {
 			out += fmt.Sprintf("（GitHub %s#%d にも転送しました）", repoRef, ghNum)
 		}
@@ -1582,14 +1830,18 @@ func onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
 				return
 			}
 		}
-		num, err := fileIssue(board, text, urgency, score)
+		var tags []string
+		if o, ok := opts["tags"]; ok {
+			tags = parseTags(o.StringValue())
+		}
+		num, dups, err := fileIssue(board, text, urgency, score, tags)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "起票に失敗: %v\n", err)
 			respond(s, i, "起票に失敗しました", true)
 			return
 		}
-		msg := formatAdded(num, urgency, urgencySet, score)
-		if ghNum := forwardCreate(i.GuildID, board, entry{isIssue: true, num: num, urgency: urgency, score: score, text: text}); ghNum > 0 {
+		msg := formatAdded(num, urgency, urgencySet, score, tags) + formatDupWarning(dups)
+		if ghNum := forwardCreate(i.GuildID, board, entry{isIssue: true, num: num, urgency: urgency, score: score, tags: tags, text: text}); ghNum > 0 {
 			if repoRef, ok := ghRepoFor(i.GuildID); ok {
 				msg += fmt.Sprintf("（GitHub %s#%d にも転送しました）", repoRef, ghNum)
 			}
@@ -1608,7 +1860,47 @@ func onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			respond(s, i, "一覧の取得に失敗しました", true)
 			return
 		}
+		tag, query := "", ""
+		if o, ok := opts["tag"]; ok {
+			tag = strings.TrimSpace(o.StringValue())
+		}
+		if o, ok := opts["query"]; ok {
+			query = o.StringValue()
+		}
+		if tag != "" || query != "" {
+			var filtered []entry
+			for _, e := range issues {
+				if tag != "" && !hasTag(e, tag) {
+					continue
+				}
+				if matchQuery(e, query) {
+					filtered = append(filtered, e)
+				}
+			}
+			issues = filtered
+		}
 		chunks := formatList(issues)
+		respond(s, i, chunks[0], false)
+		for _, c := range chunks[1:] {
+			followup(s, i, c)
+		}
+
+	case "search":
+		query := ""
+		if o, ok := opts["query"]; ok {
+			query = o.StringValue()
+		}
+		tag := ""
+		if o, ok := opts["tag"]; ok {
+			tag = strings.TrimSpace(o.StringValue())
+		}
+		issues, err := searchBoard(board, query, tag)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "検索に失敗: %v\n", err)
+			respond(s, i, "検索に失敗しました", true)
+			return
+		}
+		chunks := formatSearch(issues)
 		respond(s, i, chunks[0], false)
 		for _, c := range chunks[1:] {
 			followup(s, i, c)

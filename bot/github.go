@@ -209,18 +209,30 @@ func (c *ghClient) repoToken(owner, repo string) (string, error) {
 // createIssue files a GitHub issue and returns its number. The
 // urgency label is attached when it can be ensured; if GitHub
 // rejects the labels the issue is retried without them.
-func (c *ghClient) createIssue(owner, repo, title, body, urgency string) (int, error) {
+func (c *ghClient) createIssue(owner, repo, title, body, urgency string, tags []string) (int, error) {
 	tok, err := c.repoToken(owner, repo)
 	if err != nil {
 		return 0, err
 	}
 	payload := map[string]any{"title": title, "body": body}
+	var labels []string
 	if name, color, ok := urgencyLabel(urgency); ok {
 		if err := c.ensureLabel(owner, repo, tok, name, color); err == nil {
-			payload["labels"] = []string{name}
+			labels = append(labels, name)
 		} else {
 			fmt.Fprintf(os.Stderr, "ラベルの確認に失敗 (%s/%s %s): %v\n", owner, repo, name, err)
 		}
+	}
+	for _, t := range tags {
+		name := "タグ:" + t
+		if err := c.ensureLabel(owner, repo, tok, name, "d9a834"); err == nil {
+			labels = append(labels, name)
+		} else {
+			fmt.Fprintf(os.Stderr, "ラベルの確認に失敗 (%s/%s %s): %v\n", owner, repo, name, err)
+		}
+	}
+	if len(labels) > 0 {
+		payload["labels"] = labels
 	}
 	post := func() (int, []byte, error) {
 		return c.do("POST", fmt.Sprintf("%s/repos/%s/%s/issues", ghAPIBase, owner, repo), tok, payload)
@@ -409,6 +421,9 @@ func ghIssueBody(e entry) string {
 	if e.score != nil {
 		fmt.Fprintf(&sb, "- S-Score: %.1f\n", *e.score)
 	}
+	if len(e.tags) > 0 {
+		fmt.Fprintf(&sb, "- タグ: %s\n", strings.Join(e.tags, ", "))
+	}
 	return sb.String()
 }
 
@@ -432,7 +447,7 @@ func forwardCreate(guildID, board string, e entry) int {
 	if r := []rune(title); len(r) > 200 {
 		title = string(r[:200])
 	}
-	ghNum, err := ghApp.createIssue(owner, repo, title, ghIssueBody(e), e.urgency)
+	ghNum, err := ghApp.createIssue(owner, repo, title, ghIssueBody(e), e.urgency, e.tags)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "GitHub転送に失敗 (#%d → %s): %v\n", e.num, repoRef, err)
 		return 0
